@@ -163,6 +163,7 @@ voidtrain
 vtmbloodlines2
 warhammer40000boltgun
 warhammer40000boltgun2
+warhammer40000dawnofwariv
 warhammer40kroguetrader
 warhammersurvivors
 whiskerwood

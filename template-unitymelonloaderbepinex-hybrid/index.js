@@ -97,6 +97,7 @@ const hasVersionFile = false; //set to true if there is a Version.info file that
 const VER_IDX = 3; //index of the version number in the Version.info file
 const VER_SPLIT = " "; //split character for the Version.info file - typically a space
 
+const DATA_LOCATION = LOCALLOW; //DOCUMENTS or LOCALLOW
 const DEV_REGSTRING = "XXX"; //developer name
 const GAME_REGSTRING = "XXX"; //game name
 const CONFIG_FOLDERNAME = "XXX";
@@ -166,7 +167,7 @@ const CONFIG_ID = `${GAME_ID}-config`;
 const CONFIG_HIVE = "HKEY_CURRENT_USER";
 const CONFIG_KEY = `Software\\${DEV_REGSTRING}\\${GAME_REGSTRING}`;
 const CONFIG_REGPATH_FULL = `${CONFIG_HIVE}\\${CONFIG_KEY}`; //*/
-const CONFIG_FOLDER = path.join(LOCALLOW, DEV_REGSTRING, GAME_REGSTRING);
+const CONFIG_FOLDER = path.join(DATA_LOCATION, DEV_REGSTRING, GAME_REGSTRING);
 let USERID_FOLDER = "";
 if (hasUserIdFolder) {
   try {
@@ -185,7 +186,7 @@ const CONFIG_FILES = ["settings.json"];
 const SAVE_ID = `${GAME_ID}-save`;
 const SAVE_NAME = "Save";
 const SAVE_PATH_DEFAULT = path.join(
-  LOCALLOW,
+  DATA_LOCATION,
   DEV_REGSTRING,
   GAME_REGSTRING,
   USERID_FOLDER,

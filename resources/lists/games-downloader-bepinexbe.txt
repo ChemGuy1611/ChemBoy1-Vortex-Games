@@ -32,4 +32,5 @@ romestead
 silverpines
 starsandisland
 storyofseasonsgrandbazaar
+warhammer40000dawnofwariv
 warhammersurvivors
