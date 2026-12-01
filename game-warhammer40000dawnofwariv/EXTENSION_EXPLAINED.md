@@ -37,7 +37,7 @@
 | `preventPluginInstall` | `true` | set to true if you want to prevent plugins not for the current mod loader from installing. Disable if using cross-compatibility plugins. |
 | `loaderSwitchRestart` | `false` | set to true if you need to restart the extension after switching mod loaders |
 | `enableSaveInstaller` | `false` | set to true if you want to enable the save installer (only recommended if saves are stored in the game's folder) |
-| `hasCustomMods` | `false` | set to true if there are modTypes with folder paths dependent on which mod loader is installed |
+| `hasCustomMods` | `true` | set to true if there are modTypes with folder paths dependent on which mod loader is installed |
 | `hasCustomLoader` | `false` | set to true if there is a custom mod loader |
 | `customLoaderInstaller` | `false` | set true if the custom loader uses an installer |
 | `hasTextureReplacer` | `false` | set to true if the game has a Texture Replacer BepInEx plugin that loads .png textures from BepInEx/plugins/TextureReplacer (set TEXTURES_STRING below) |
@@ -73,6 +73,7 @@ Mod types define where each category of mod gets deployed:
 | MelonLoader UserLibs | `warhammer40000dawnofwariv-melonloader-userlibs` | high | `{gamePath}/DawnOfWar4/UserLibs` |
 | MelonPreferencesManager | `warhammer40000dawnofwariv-melonprefman` | high | `{gamePath}/DawnOfWar4/Mods` |
 | MelonLoader | `warhammer40000dawnofwariv-melonloader` | low | `{gamePath}/DawnOfWar4` |
+| ModKit Pack | `warhammer40000dawnofwariv-custommod` | 58 | `?` |
 | Assembly DLL Mod | `warhammer40000dawnofwariv-assemblydll` | 60 | `{gamePath}/DawnOfWar4` |
 | Assets/Resources File | `warhammer40000dawnofwariv-assets` | 62 | `{gamePath}/DawnOfWar4/DawnOfWar4_Data` |
 
@@ -88,6 +89,7 @@ Installers run in priority order (lower number = tested first). The first instal
 | `warhammer40000dawnofwariv-bepcfgman` | 29 |
 | `warhammer40000dawnofwariv-melonprefman` | 30 |
 | `warhammer40000dawnofwariv-assemblydll` | 31 |
+| `warhammer40000dawnofwariv-custommod` | 32 |
 | `warhammer40000dawnofwariv-plugin` | 33 |
 | `warhammer40000dawnofwariv-assets` | 37 |
 | `warhammer40000dawnofwariv-fallback` | 49 |

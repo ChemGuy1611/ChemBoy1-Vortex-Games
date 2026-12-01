@@ -2,8 +2,8 @@
 Name: Warhammer 40,000: Dawn of War IV Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.0.1
-Date: 2026-11-30
+Version: 1.1.0
+Date: 2026-12-01
 Notes:
 -
 //////////////////////////////////////////*/
@@ -80,7 +80,7 @@ const fallbackInstaller = true; //enable fallback installer. Set false if you ne
 const preventPluginInstall = true; //set to true if you want to prevent plugins not for the current mod loader from installing. Disable if using cross-compatibility plugins.
 const loaderSwitchRestart = false; //set to true if you need to restart the extension after switching mod loaders
 const enableSaveInstaller = false; //set to true if you want to enable the save installer (only recommended if saves are stored in the game's folder)
-const hasCustomMods = false; //set to true if there are modTypes with folder paths dependent on which mod loader is installed
+const hasCustomMods = true; //set to true if there are modTypes with folder paths dependent on which mod loader is installed
 const hasCustomLoader = false; //set to true if there is a custom mod loader
 const customLoaderInstaller = false; //set true if the custom loader uses an installer
 const hasTextureReplacer = false; //set to true if the game has a Texture Replacer BepInEx plugin that loads .png textures from BepInEx/plugins/TextureReplacer (set TEXTURES_STRING below)
@@ -483,15 +483,17 @@ const MEL_LOG_FILE = "Latest.log";
 const MEL_LOG_FILEPATH = path.join(GAME_FOLDER, MELON_FOLDER, MEL_LOG_FILE);
 
 //custom mods (that change directory based on loader)
+//DoW4 ModKit content packs - each pack is a folder holding a *.modkit.json plus its model/texture
+//subfolders, loaded from BepInEx/plugins/DoW4.ModKit.Packs
 const CUSTOM_ID = `${GAME_ID}-custommod`;
-const CUSTOM_NAME = "XXX";
-const CUSTOM_FOLDER = "XXX";
+const CUSTOM_NAME = "ModKit Pack";
+const CUSTOM_FOLDER = "DoW4.ModKit.Packs";
 const CUSTOM_PATH_BEPINEX = path.join(BEPINEX_PLUGINS_PATH, CUSTOM_FOLDER);
 const CUSTOM_PATH_MELON = path.join(MELON_MODS_PATH, CUSTOM_FOLDER);
 let CUSTOM_PATH = "";
 /*const CUSTOM_PATH_BEPINEX = path.join(BEPINEX_PLUGINS_PATH);
 const CUSTOM_PATH_MELON = path.join(MELON_MODS_PATH); //*/
-const CUSTOM_STRING = ".custom.json";
+const CUSTOM_STRING = ".modkit.json";
 const CUSTOM_EXTS = [".json"];
 
 const DEPLOY_FILE = `vortex.deployment.${CUSTOM_ID}.json`;
@@ -1530,7 +1532,9 @@ function installTextures(files) {
 function testCustom(files, gameId) {
   const isMod = files.some((file) => CUSTOM_EXTS.includes(path.extname(file).toLowerCase()));
   const isString = files.some((file) => path.basename(file).toLowerCase().includes(CUSTOM_STRING));
-  let supported = gameId === spec.game.id && isMod && isString;
+  //a dll means the archive also carries a plugin - leave it to the plugin installer
+  const hasDll = files.some((file) => PLUGIN_EXTS.includes(path.extname(file).toLowerCase()));
+  let supported = gameId === spec.game.id && isMod && isString && !hasDll;
 
   // Test for a mod installer.
   if (
@@ -1550,19 +1554,25 @@ function testCustom(files, gameId) {
   });
 }
 
-//Install Assembly mod files
-function installCustom(files) {
+//Install ModKit content packs - keeps each pack's own folder, since the pack's json and its
+//asset subfolders must stay together under the packs folder
+function installCustom(files, destinationPath) {
   const MOD_TYPE = CUSTOM_ID;
   const setModTypeInstruction = { type: "setmodtype", value: MOD_TYPE };
-  const modFile = files.find((file) => CUSTOM_EXTS.includes(path.extname(file).toLowerCase()));
-  /*let modFile = files.find(file => (path.basename(file) === CUSTOM_FOLDER)); //check for folder and use to index if it's there.
-  let folder  = '.';
-  if (modFile === undefined) {
-    modFile = files.find(file => (CUSTOM_EXTS.includes(path.extname(file).toLowerCase())));
-    folder =  CUSTOM_FOLDER;
-  } //*/
-  const idx = modFile.lastIndexOf(path.basename(modFile));
-  const rootPath = path.dirname(modFile);
+  //shallowest pack json sets the root, so archives with several packs side by side keep them all
+  const packFiles = files
+    .filter((file) => path.basename(file).toLowerCase().includes(CUSTOM_STRING))
+    .sort((a, b) => a.split(path.sep).length - b.split(path.sep).length);
+  const modFile = packFiles[0];
+  const packDir = path.dirname(modFile);
+  let rootPath = ".";
+  let wrapFolder = "";
+  if (packDir === ".") {
+    //pack json loose at the archive root - give it a folder named after the mod
+    wrapFolder = path.basename(destinationPath, ".installing");
+  } else {
+    rootPath = path.dirname(packDir); //parent of the pack folder (strips BepInEx/plugins/DoW4.ModKit.Packs if present)
+  }
   const rootPrefix = rootPath === "." ? "" : rootPath + path.sep;
 
   // Remove directories and anything that isn't in the rootPath.
@@ -1571,8 +1581,7 @@ function installCustom(files) {
     return {
       type: "copy",
       source: file,
-      destination: file.substr(idx),
-      //destination: path.join(folder, file.substr(idx)),
+      destination: path.join(wrapFolder, file.slice(rootPrefix.length)),
     };
   });
   instructions.push(setModTypeInstruction);
@@ -3104,7 +3113,10 @@ function applyGame(context, gameSpec) {
   context.registerInstaller(BEPCFGMAN_ID, 29, testBepCfgMan, installBepCfgMan);
   context.registerInstaller(MELONPREFMAN_ID, 30, testMelonPrefMan, installMelonPrefMan);
   context.registerInstaller(ASSEMBLY_ID, 31, testAssembly, installAssembly);
-  //32 - if there are other known dll files that are not loader plugins, add installers for them here
+  if (hasCustomMods) {
+    //ahead of the plugin/assets installers - ModKit packs are identified by their *.modkit.json alone
+    context.registerInstaller(CUSTOM_ID, 32, testCustom, installCustom);
+  }
   context.registerInstaller(`${GAME_ID}-plugin`, 33, testPlugin, (files, workingDir) =>
     installPlugin(context.api, gameSpec, files, workingDir),
   );
@@ -3114,9 +3126,6 @@ function applyGame(context, gameSpec) {
   if (!isXna) {
     //.assets/.resource/.ress are Unity container formats
     context.registerInstaller(ASSETS_ID, 37, testAssets, installAssets);
-  }
-  if (hasCustomMods) {
-    context.registerInstaller(CUSTOM_ID, 39, testCustom, installCustom);
   }
   if (enableSaveInstaller) {
     context.registerInstaller(SAVE_ID, 47, testSave, installSave); //best to only enable if saves are stored in the game's folder

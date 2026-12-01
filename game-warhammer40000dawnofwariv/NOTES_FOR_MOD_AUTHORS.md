@@ -12,6 +12,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | Root / Game Folder Mods | a `DawnOfWar4_Data` folder | the game folder |
 | BepInEx Configuration Manager | a `configurationmanager.dll` file | `DawnOfWar4\BepInEx` |
 | Assembly Replacement Mods | a `GameAssembly.dll` file | `DawnOfWar4` |
+| ModKit Pack | a `.json` file | - |
 | BepInEx Plugin Mods | a `.dll` file built for BepInEx | `DawnOfWar4\BepInEx\plugins\<ModName>` |
 | Asset Replacement Mods | a `.assets`, `.resource` or `.ress` file | `DawnOfWar4\DawnOfWar4_Data` |
 | Fallback Installer | anything not matched above | `DawnOfWar4` |
@@ -82,6 +83,10 @@ Installs to: `DawnOfWar4`
 
 - Assembly replacements cannot be combined with other assembly mods - state this clearly on the mod page.
 - Shipping an assembly alongside a plugin makes the whole archive install as an assembly mod.
+
+## ModKit Pack
+
+Recognised when the archive contains a `.json` file.
 
 ## BepInEx Plugin Mods
 

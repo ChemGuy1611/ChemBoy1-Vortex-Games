@@ -12,6 +12,7 @@ This extension adds Warhammer 40,000: Dawn of War IV modding support to Vortex M
 [*]Root Folder mods with a "DawnOfWar4_Data" folder install to the game folder.[/*]
 [*]BepInEx Configuration Manager installs to the "DawnOfWar4\BepInEx" folder, recognised by a "configurationmanager.dll" file.[/*]
 [*]Assembly DLL mods with a "GameAssembly.dll" file install to the "DawnOfWar4" folder.[/*]
+[*]ModKit Pack mods are recognised by a ".json" file.[/*]
 [*]BepInEx Plugin mods with a ".dll" file built for BepInEx install to the "DawnOfWar4\BepInEx\plugins\<ModName>" folder.[/*]
 [*]Plugin archives built for a different mod loader than the one installed are cancelled.[/*]
 [*]Assets/Resources File mods with a ".assets", ".resource" or ".ress" file install to the "DawnOfWar4\DawnOfWar4_Data" folder.[/*]
@@ -92,6 +93,12 @@ Mods that replace a compiled game assembly outright. These overwrite core game f
   Common mistakes:
     - Assembly replacements cannot be combined with other assembly mods - state this clearly on the mod page.
     - Shipping an assembly alongside a plugin makes the whole archive install as an assembly mod.
+
+========================================================================
+
+ModKit Pack:
+
+Recognised when the archive contains a ".json" file.
 
 ========================================================================
 
