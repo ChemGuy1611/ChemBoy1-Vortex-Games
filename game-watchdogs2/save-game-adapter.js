@@ -1,9 +1,28 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const { constants } = require('node:fs');
+const { constants, createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+
+/**
+ * @typedef {object} SaveUnit
+ * @property {string} name Name of the primary file or slot folder.
+ * @property {string} path Full path of the primary file or slot folder.
+ * @property {string} [root] Directory used to resolve member paths.
+ * @property {string[]} [members] All files belonging to the save, relative to root.
+ * @property {string} [versionId] Game edition or store variant, when known.
+ * @property {string} [gameId] Legacy adapter field for the save variant.
+ * @property {number} [size]
+ * @property {Date} [modified]
+ */
+
+/**
+ * @typedef {object} SaveLocation
+ * @property {string} path
+ * @property {string} label
+ * @property {boolean} [direct] Whether path itself contains the saves.
+ */
 
 function resolveMember(root, relative) {
   const parts = relative.split(/[\\/]/);
@@ -23,16 +42,15 @@ async function listDirectory(folder) {
 }
 
 async function hashSave(save) {
-  const members = save.members || [];
+  const members = [...(save.members || [])].sort();
   const hash = crypto.createHash('sha256');
-  if (members.length <= 1) {
-    const file = members.length === 0 ? save.path : resolveMember(save.root, members[0]);
-    return hash.update(await fs.readFile(file)).digest('hex');
-  }
-  for (const relative of [...members].sort()) {
-    const content = await fs.readFile(resolveMember(save.root, relative));
-    hash.update(JSON.stringify([relative.replaceAll('\\', '/'), content.length]));
-    hash.update(content);
+  const files = members.length === 0 ? [save.path] : members.map(member => resolveMember(save.root, member));
+  for (const [index, file] of files.entries()) {
+    if (files.length > 1) {
+      const { size } = await fs.stat(file);
+      hash.update(JSON.stringify([members[index].replaceAll('\\', '/'), size]));
+    }
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
   }
   return hash.digest('hex');
 }
@@ -84,7 +102,7 @@ class SaveGameAdapter {
     const result = [];
     const visit = async folder => {
       const units = await this.listSaves(folder);
-      result.push(...units.map(unit => ({ ...unit, gameId: this.getSaveVersion(unit, root) })));
+      result.push(...units.map(unit => ({ ...unit, versionId: this.getSaveVersion(unit, root) })));
       const claimed = new Set(units.flatMap(unit => unit.members
         .filter(member => /[\\/]/.test(member)).map(member => member.split(/[\\/]/)[0])));
       for (const entry of await listDirectory(folder)) {
@@ -124,7 +142,8 @@ class SaveGameAdapter {
 
   async copyUniqueSaves(imports, destination) {
     const existing = await this.listSaves(destination);
-    const hashes = new Set(await Promise.all(existing.map(hashSave)));
+    const hashes = new Set();
+    for (const save of existing) hashes.add(await hashSave(save));
     const unique = [];
     for (const save of imports) {
       const hash = await hashSave(save);
@@ -138,4 +157,37 @@ class SaveGameAdapter {
   }
 }
 
-module.exports = { SaveGameAdapter };
+/** @param {SaveLocation} location */
+function resolveLiveSaveFolder(location, version) {
+  return location.direct ? location.path : path.join(location.path, version.folder ?? version.id);
+}
+
+/** @param {SaveUnit[]} saves */
+function groupSaveUnits(saves, versionIds, defaultVersionId) {
+  const groups = new Map();
+  for (const save of saves) {
+    const requested = save.versionId ?? save.gameId;
+    const versionId = versionIds.includes(requested) ? requested : defaultVersionId;
+    const group = groups.get(versionId) || [];
+    group.push(save);
+    groups.set(versionId, group);
+  }
+  return groups;
+}
+
+async function exportSaveUnits(adapter, saves, destination) {
+  for (const [index, save] of saves.entries()) {
+    const versionId = save.versionId ?? save.gameId;
+    const version = typeof versionId === 'string' && /^[a-z0-9_-]+$/i.test(versionId) ? versionId : 'unknown-version';
+    const source = typeof save.kind === 'string' && /^[a-z]+$/i.test(save.kind) ? save.kind : 'save';
+    const folder = path.join(destination, version, `${source}-${index + 1}`);
+    if (typeof adapter.copySaveUnit === 'function') {
+      await adapter.copySaveUnit(save, folder);
+    } else {
+      await fs.mkdir(folder, { recursive: true });
+      await fs.copyFile(save.path, resolveMember(folder, save.name), constants.COPYFILE_EXCL);
+    }
+  }
+}
+
+module.exports = { SaveGameAdapter, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits };

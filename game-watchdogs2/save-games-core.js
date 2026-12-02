@@ -6,6 +6,8 @@ const { SaveGameAdapter } = require('./save-game-adapter.js');
 const { createSaveProgressReader } = require('./save-progress-reader.js');
 const GAME_IDS = ['2688', '3619'];
 const SAVE_NAME = /^\d+\.save$/i;
+const PLAYABLE_SLOTS = ['2.save', '3.save', '4.save'];
+const COMPANION_FILE = '1.save';
 const PROFILE_ID = /^[a-z0-9_-]+$/i;
 
 function getSaveRoot() {
@@ -58,7 +60,8 @@ async function readAccountSettings(userDataPath) {
       customPaths: Array.isArray(parsed.customPaths) ? parsed.customPaths.filter(item => typeof item === 'string') : [],
       ignoredPaths: Array.isArray(parsed.ignoredPaths) ? parsed.ignoredPaths.filter(item => typeof item === 'string') : [],
     };
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     return { customPaths: [], ignoredPaths: [] };
   }
 }
@@ -89,7 +92,9 @@ async function accountHasSaves(accountPath) {
   for (const gameId of GAME_IDS) {
     try {
       if ((await fs.promises.stat(path.join(accountPath, gameId))).isDirectory()) return true;
-    } catch { /* No save folder for this game id. */ }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
   return false;
 }
@@ -98,7 +103,8 @@ async function scanAccounts(rootPath) {
   let entries;
   try {
     entries = await fs.promises.readdir(rootPath, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     return [];
   }
   const accounts = [];
@@ -214,14 +220,10 @@ function parseSaveProgress(content) {
 
 const readSaveProgress = createSaveProgressReader({ extractProgress: parseSaveProgress });
 
-function normalizeSaveIds(ids) {
-  return (Array.isArray(ids) ? ids.flat(Infinity) : [ids]).filter(id => typeof id === 'string');
-}
-
 function planImportSlots(imports, existingNames) {
   const used = new Set(existingNames.map(name => name.toLowerCase()));
   const result = [];
-  let next = 1;
+  let next = 5;
   for (const item of imports) {
     const requested = item.name.match(/^(\d+)\.save$/i)?.[1];
     let name = requested === undefined ? undefined : `${Number(requested)}.save`;
@@ -236,7 +238,112 @@ function planImportSlots(imports, existingNames) {
   return result;
 }
 
+async function readLiveSlot(filePath) {
+  try {
+    const stat = await fs.promises.lstat(filePath);
+    if (!stat.isFile()) throw new Error(`The save slot is not a regular file: ${filePath}`);
+    return await fs.promises.readFile(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
+function sameSlotContents(left, right) {
+  return left === undefined ? right === undefined : right !== undefined && left.equals(right);
+}
+
 class WatchDogs2SaveAdapter extends SaveGameAdapter {
+  restoringLiveSaves = false;
+
+  getLegacyRestoreTargets(save) {
+    return SAVE_NAME.test(save.name) && ![COMPANION_FILE, ...PLAYABLE_SLOTS].includes(save.name.toLowerCase())
+      ? [...PLAYABLE_SLOTS, COMPANION_FILE]
+      : [];
+  }
+
+  async planLiveRestore(saves, destination) {
+    const existing = new Map((await this.listSaves(destination)).map(save => [save.name.toLowerCase(), save.name]));
+    const available = new Set([COMPANION_FILE, ...PLAYABLE_SLOTS]);
+    const plans = saves.map(save => {
+      if (!SAVE_NAME.test(save.name)) throw new Error(`Unexpected Watch Dogs 2 save name: ${save.name}`);
+      const choices = this.getLegacyRestoreTargets(save);
+      const name = save.restoreTargetName ?? save.name.toLowerCase();
+      if (choices.length > 0 && !choices.includes(save.restoreTargetName)) {
+        throw new Error(`Choose a destination slot for the older backup ${save.name}.`);
+      }
+      if (available.delete(name)) return { save, name };
+      if (save.restoreTargetName !== undefined) throw new Error(`More than one save targets ${name}.`);
+      if (name === COMPANION_FILE) throw new Error('Restore one Watch Dogs 2 companion file at a time.');
+      return { save };
+    });
+    for (const plan of plans) {
+      if (plan.name !== undefined) continue;
+      const candidates = PLAYABLE_SLOTS.filter(name => available.has(name));
+      plan.name = candidates.find(name => !existing.has(name)) ?? candidates[0];
+      if (plan.name === undefined) throw new Error('Watch Dogs 2 has three playable slots. Restore up to three playable saves at a time.');
+      available.delete(plan.name);
+    }
+    return Promise.all(plans.map(async ({ save, name }) => {
+      const targetName = existing.get(name) ?? name;
+      return { save, targetName, previous: await readLiveSlot(path.join(destination, targetName)) };
+    }));
+  }
+
+  async restoreLiveSaves(plans, destination, backupDirectory) {
+    if (this.restoringLiveSaves) throw new Error('A Watch Dogs 2 restore is already running.');
+    this.restoringLiveSaves = true;
+    let staging;
+    try {
+      if (normalizePathKey(destination) === normalizePathKey(backupDirectory)) {
+        throw new Error('Choose a live save location outside the destination backup folder.');
+      }
+      const changes = [];
+      for (const plan of plans) {
+        const { save, targetName, previous } = plan;
+        if (![COMPANION_FILE, ...PLAYABLE_SLOTS].includes(targetName.toLowerCase())) {
+          throw new Error(`Invalid Watch Dogs 2 live save name: ${targetName}`);
+        }
+        const target = path.join(destination, targetName);
+        if (!sameSlotContents(previous, await readLiveSlot(target))) {
+          throw new Error(`Save slot ${targetName} changed. Review the restore and try again.`);
+        }
+        const incoming = await fs.promises.readFile(save.path);
+        if (!sameSlotContents(previous, incoming)) changes.push({ ...plan, target, incoming });
+      }
+      if (changes.length === 0) return { planned: [], duplicates: plans.length };
+
+      await fs.promises.mkdir(destination, { recursive: true });
+      staging = await fs.promises.mkdtemp(path.join(destination, '.vortex-restore-'));
+      const backups = [];
+      for (const change of changes) {
+        change.stagedPath = path.join(staging, `${change.targetName}.tmp`);
+        await fs.promises.writeFile(change.stagedPath, change.incoming);
+        if (change.previous !== undefined) {
+          const backupPath = path.join(staging, change.targetName);
+          await fs.promises.writeFile(backupPath, change.previous);
+          backups.push({ name: change.targetName, path: backupPath });
+        }
+      }
+      if (backups.length > 0) await this.copyUniqueSaves(backups, backupDirectory);
+
+      for (const { targetName, target, previous, stagedPath } of changes) {
+        if (!sameSlotContents(previous, await readLiveSlot(target))) {
+          throw new Error(`Save slot ${targetName} changed. Review the restore and try again.`);
+        }
+        if (previous === undefined) {
+          await fs.promises.copyFile(stagedPath, target, fs.constants.COPYFILE_EXCL);
+        } else {
+          await fs.promises.rename(stagedPath, target);
+        }
+      }
+      return { planned: changes, duplicates: plans.length - changes.length };
+    } finally {
+      this.restoringLiveSaves = false;
+      if (staging !== undefined) await fs.promises.rm(staging, { recursive: true, force: true });
+    }
+  }
+
   identifySaves(_folder, entries) {
     return entries.filter(entry => entry.isFile() && SAVE_NAME.test(entry.name))
       .map(entry => ({ name: entry.name, members: [entry.name] }));
@@ -280,6 +387,5 @@ module.exports = {
   parseSaveProgress,
   readSaveProgress,
   planImportSlots,
-  normalizeSaveIds,
   copyUniqueSaves,
 };

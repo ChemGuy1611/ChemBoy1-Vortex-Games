@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits } = require('./save-game-adapter.js');
 const React = require('react');
 const { MainPage, Table, Icon, IconBar, selectors, util } = require('vortex-api');
 const { Button, Alert } = require('react-bootstrap');
@@ -84,7 +85,7 @@ function saveAttributes(rowAction, t) {
         title: save.actionTitle,
         onClick: event => {
           event.stopPropagation();
-          rowAction(save);
+          return rowAction(save);
         },
       }, save.actionLabel),
       placement: 'table',
@@ -104,11 +105,12 @@ function SaveGamesPage(props) {
   const versions = config.versions;
   const versionIds = versions.map(version => version.id);
   const versionNames = Object.fromEntries(versions.map(version => [version.id, version.label]));
+  const versionsById = new Map(versions.map(version => [version.id, version]));
   const defaultVersionId = config.defaultVersionId || versionIds[0];
   const readProgress = adapter.readProgress || (() => undefined);
   const formatProgressLabel = config.formatProgress || formatProgress;
   const saveExtension = config.saveExtension || '.save';
-  const gameIdForSave = save => versionNames[save.gameId] || save.gameId || gameName;
+  const versionNameForSave = save => versionNames[save.versionId] || save.versionId || gameName;
   const t = (key, replace) => api.translate(key, { ns: api.NAMESPACE, replace });
   const userDataPath = util.getVortexPath('userData');
   const tableId = `${gameId}-saves-all`;
@@ -135,16 +137,17 @@ function SaveGamesPage(props) {
   const readLiveSaves = async accountList => {
     const result = [];
     for (const account of accountList) {
-      const folders = account.direct
-        ? [{ path: account.path, gameId: path.resolve(account.path).split(/[\\/]/).find(id => versionIds.includes(id)) || defaultVersionId }]
-        : versions.map(version => ({ path: path.join(account.path, version.folder ?? version.id), gameId: version.id }));
-      for (const { path: folder, gameId } of folders) {
+      const accountVersions = account.direct
+        ? [versionsById.get(path.resolve(account.path).split(/[\\/]/).find(id => versionIds.includes(id)) || defaultVersionId)]
+        : versions;
+      for (const version of accountVersions) {
+        const folder = resolveLiveSaveFolder(account, version);
         for (const save of await adapter.listSaves(folder)) {
-          const filePath = path.join(folder, save.name);
+          const filePath = save.path || path.join(folder, save.name);
           result.push({
             ...save,
             path: filePath,
-            gameId,
+            versionId: version.id,
             accountPath: account.path,
             accountLabel: account.label,
             progress: await readProgress(filePath, save),
@@ -161,11 +164,11 @@ function SaveGamesPage(props) {
       for (const version of versions) {
         const folder = profilePathFor(profile.id, version.id);
         for (const save of await adapter.listSaves(folder)) {
-          const filePath = path.join(folder, save.name);
+          const filePath = save.path || path.join(folder, save.name);
           result.push({
             ...save,
             path: filePath,
-            gameId: version.id,
+            versionId: version.id,
             profileId: profile.id,
             profileName: profile.name,
             progress: await readProgress(filePath, save),
@@ -187,15 +190,18 @@ function SaveGamesPage(props) {
         const files = await adapter.collectSaveFiles(installPath);
         for (const item of files) {
           const stat = await fs.promises.stat(item.path);
-          item.gameId = versionIds.includes(item.gameId) ? item.gameId : defaultVersionId;
-          item.size = stat.size;
-          item.modified = stat.mtime;
+          const versionId = item.versionId ?? item.gameId;
+          item.versionId = versionIds.includes(versionId) ? versionId : defaultVersionId;
+          item.size ??= stat.size;
+          item.modified ??= stat.mtime;
           item.progress = await readProgress(item.path, item);
         }
         if (files.length > 0) {
           found.push({ id: modId, name: mod.attributes?.modName || mod.name || modId, files });
         }
-      } catch { /* Ignore mods that have already been removed from disk. */ }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
     }
     return found;
   };
@@ -241,21 +247,21 @@ function SaveGamesPage(props) {
 
   const copyToDirectory = (items, destination) => adapter.copyUniqueSaves(items, destination);
 
-  const importFilesToProfile = async imports => {
-    if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
-    const groups = new Map();
-    for (const item of imports) {
-      const gameId = versionIds.includes(item.gameId) ? item.gameId : defaultVersionId;
-      if (!groups.has(gameId)) groups.set(gameId, []);
-      groups.get(gameId).push(item);
-    }
-    let planned = 0;
+  const copyToProfile = async (saves, profileId) => {
+    const groups = groupSaveUnits(saves, versionIds, defaultVersionId);
+    let copied = 0;
     let duplicates = 0;
-    for (const [gameId, items] of groups) {
-      const result = await copyToDirectory(items, profilePathFor(destinationProfile.id, gameId));
-      planned += result.planned.length;
+    for (const [versionId, items] of groups) {
+      const result = await copyToDirectory(items, profilePathFor(profileId, versionId));
+      copied += result.planned.length;
       duplicates += result.duplicates;
     }
+    return { copied, duplicates };
+  };
+
+  const importFilesToProfile = async imports => {
+    if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
+    const { copied: planned, duplicates } = await copyToProfile(imports, destinationProfile.id);
     setProfileSaves(await readProfileSaves(profiles));
     await api.sendNotification({
       id: `${gameId}-profile-save-imported`,
@@ -275,7 +281,10 @@ function SaveGamesPage(props) {
       try {
         let imports;
         if (path.extname(selected).toLowerCase() === saveExtension.toLowerCase()) {
-          imports = [{ path: selected, name: path.basename(selected) }];
+          const folder = path.dirname(selected);
+          const saves = await adapter.listSaves(folder);
+          const matchingSave = saves.find(save => path.relative(selected, save.path || path.join(folder, save.name)) === '');
+          imports = [matchingSave || { path: selected, name: path.basename(selected) }];
         } else {
           temporaryPath = path.join(userDataPath, config.importTempFolder || `${gameId}-save-import`, `${Date.now()}-${Math.random().toString(16).slice(2)}`);
           await fs.promises.mkdir(temporaryPath, { recursive: true });
@@ -283,13 +292,16 @@ function SaveGamesPage(props) {
           imports = await adapter.collectSaveFiles(temporaryPath);
         }
         if (imports.length === 0) throw new Error(t('No {{extension}} save files were found.', { extension: saveExtension }));
-        if (imports.some(item => item.gameId === undefined)) {
+        if (imports.some(item => !versionIds.includes(item.versionId ?? item.gameId))) {
           const selectedVersion = await api.showDialog('question', t('Choose the game version for saves without a folder name'), {
           text: t('The files do not identify their save variant.'),
         }, [{ label: t('Cancel') }, ...versions.map(version => ({ label: t(version.label) }))]);
           if (selectedVersion.action === t('Cancel')) return;
-          const gameId = versions.find(version => t(version.label) === selectedVersion.action)?.id || defaultVersionId;
-          imports = imports.map(item => ({ ...item, gameId: item.gameId || gameId }));
+          const versionId = versions.find(version => t(version.label) === selectedVersion.action)?.id || defaultVersionId;
+          imports = imports.map(item => ({
+            ...item,
+            versionId: versionIds.includes(item.versionId ?? item.gameId) ? (item.versionId ?? item.gameId) : versionId,
+          }));
         }
         await importFilesToProfile(imports);
         await refresh();
@@ -330,18 +342,7 @@ function SaveGamesPage(props) {
 
   const copyLiveToProfile = async rows => runBusy(async () => {
     if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
-    const groups = new Map();
-    for (const row of rows) {
-      if (!groups.has(row.gameId)) groups.set(row.gameId, []);
-      groups.get(row.gameId).push({ name: row.name, path: row.path });
-    }
-    let backedUp = 0;
-    let duplicates = 0;
-    for (const [gameId, imports] of groups) {
-      const result = await copyToDirectory(imports, profilePathFor(destinationProfile.id, gameId));
-      backedUp += result.planned.length;
-      duplicates += result.duplicates;
-    }
+    const { copied: backedUp, duplicates } = await copyToProfile(rows, destinationProfile.id);
     setProfileSaves(await readProfileSaves(profiles));
     setTableSelection([]);
     await api.sendNotification({
@@ -356,32 +357,78 @@ function SaveGamesPage(props) {
     let account;
     if (accounts.length === 1) account = accounts[0];
     else {
-      const accountChoices = accounts.map(item => ({ label: item.label }));
+      const accountChoices = new Map(accounts.map((item, index) => [`${index + 1}. ${item.label} · ${item.path}`, item]));
       const choice = await api.showDialog('question', t('Choose save location'), {
         text: t('Choose the save location where the selected files should be copied.'),
-      }, [{ label: t('Cancel') }, ...accountChoices]);
-      account = accounts.find(item => item.label === choice.action);
+      }, [{ label: t('Cancel') }, ...Array.from(accountChoices.keys(), label => ({ label }))]);
+      account = accountChoices.get(choice.action);
       if (account === undefined) return;
     }
+    const groups = groupSaveUnits(rows, versionIds, defaultVersionId);
+    const planRestore = typeof adapter.planLiveRestore === 'function' && typeof adapter.restoreLiveSaves === 'function';
+    const destinations = [];
+    const directoryKeys = new Set();
+    if (planRestore && destinationProfile === undefined) {
+      throw new Error(t('Create a {{game}} Vortex profile to keep copies of replaced saves.', { game: gameName }));
+    }
+    if (account.direct) {
+      const directVersion = path.resolve(account.path).split(/[\\/]/).find(id => versionIds.includes(id));
+      if (groups.size !== 1 || (directVersion !== undefined && !groups.has(directVersion))) {
+        throw new Error(t('Choose a save location for the selected save version.'));
+      }
+    }
+    for (const [version, imports] of groups) {
+      const directory = resolveLiveSaveFolder(account, versionsById.get(version));
+      const directoryKey = process.platform === 'win32' ? path.resolve(directory).toLowerCase() : path.resolve(directory);
+      if (directoryKeys.has(directoryKey)) {
+        throw new Error(t('Choose saves from one version when the versions use the same folder.'));
+      }
+      directoryKeys.add(directoryKey);
+      const chosenSaves = [];
+      for (const save of imports) {
+        const choices = planRestore ? adapter.getLegacyRestoreTargets?.(save) ?? [] : [];
+        if (choices.length === 0) {
+          chosenSaves.push(save);
+          continue;
+        }
+        const selection = await api.showDialog('question', t('Choose a destination slot'), {
+          text: t('Choose the original slot for the older backup “{{save}}”.', { save: save.name }),
+          message: t('Use 1.save for companion data and 2.save, 3.save, or 4.save for a playable save.'),
+        }, [{ label: t('Cancel') }, ...choices.map(label => ({ label }))]);
+        if (!choices.includes(selection.action)) return;
+        chosenSaves.push({ ...save, restoreTargetName: selection.action });
+      }
+      const plan = planRestore ? await adapter.planLiveRestore(chosenSaves, directory) : undefined;
+      destinations.push({ version, imports, directory, plan });
+    }
+
     const importLabel = t('Import');
     const confirmed = await api.showDialog('question', t('Import saves into {{game}}?', { game: gameName }), {
-      text: t('Copy {{count}} selected save files into “{{location}}”?', { count: rows.length, location: account.label }),
-      message: t('Existing save files will be kept. Conflicting files will be assigned new names.'),
+      text: t('Copy {{count}} selected save files into “{{location}}”?', { count: rows.length, location: `${account.label} · ${account.path}` }),
+      message: planRestore
+        ? [
+          t('Close the game before restoring. Existing files in the destination slots will be backed up to “{{profile}}”.', { profile: destinationProfile.name }),
+          ...destinations.flatMap(({ version, plan }) => plan.map(({ save, targetName }) =>
+            `${versionNames[version] || version}: ${save.name} → ${targetName}`)),
+        ].join('\n')
+        : t('Existing save files will be kept.'),
     }, [{ label: t('Cancel') }, { label: importLabel }]);
     if (confirmed.action !== importLabel) return;
-    const groups = new Map();
-    for (const row of rows) {
-      if (!groups.has(row.gameId)) groups.set(row.gameId, []);
-      groups.get(row.gameId).push({ name: row.name, path: row.path });
-    }
+
     let imported = 0;
     let duplicates = 0;
-    for (const [gameId, imports] of groups) {
-      const result = await copyToDirectory(imports, account.direct ? account.path : path.join(account.path, gameId));
-      imported += result.planned.length;
-      duplicates += result.duplicates;
+    try {
+      for (const { version, imports, directory, plan } of destinations) {
+        const result = planRestore
+          ? await adapter.restoreLiveSaves(plan, directory, profilePathFor(destinationProfile.id, version))
+          : await copyToDirectory(imports, directory);
+        imported += result.planned.length;
+        duplicates += result.duplicates;
+      }
+    } finally {
+      setLiveSaves(await readLiveSaves(accounts));
+      if (planRestore) setProfileSaves(await readProfileSaves(profiles));
     }
-    setLiveSaves(await readLiveSaves(accounts));
     setTableSelection([]);
     await api.sendNotification({
       id: `${gameId}-saves-applied`,
@@ -390,7 +437,7 @@ function SaveGamesPage(props) {
     });
   });
 
-  const importModSaves = rows => runBusy(() => importFilesToProfile(rows.map(row => ({ path: row.path, name: row.name, gameId: row.gameId }))));
+  const importModSaves = rows => runBusy(() => importFilesToProfile(rows));
 
   const deleteSelectedSaves = async rows => runBusy(async () => {
     if (rows.length === 0 || rows.some(row => row.kind === 'mod')) return;
@@ -400,7 +447,7 @@ function SaveGamesPage(props) {
       message: t('This permanently removes only the selected files. Backups and other copies remain.'),
     }, [{ label: t('Cancel') }, { label: deleteLabel }]);
     if (confirmed.action !== deleteLabel) return;
-    for (const row of rows) await fs.promises.unlink(row.path);
+    for (const row of rows) await (adapter.removeSaveUnit ? adapter.removeSaveUnit(row) : fs.promises.unlink(row.path));
     setLiveSaves(await readLiveSaves(accounts));
     setProfileSaves(await readProfileSaves(profiles));
     setTableSelection([]);
@@ -415,13 +462,8 @@ function SaveGamesPage(props) {
     }, [{ label: t('Cancel') }, ...destinations.map(profile => ({ label: `${profile.name} · ${profile.id}` }))]);
     const destination = destinations.find(profile => choice.action === `${profile.name} · ${profile.id}`);
     if (destination === undefined) return;
-    const groups = new Map();
-    for (const row of rows) {
-      if (!groups.has(row.gameId)) groups.set(row.gameId, []);
-      groups.get(row.gameId).push({ name: row.name, path: row.path });
-    }
-    for (const [gameId, imports] of groups) await copyToDirectory(imports, profilePathFor(destination.id, gameId));
-    if (move) for (const row of rows) await fs.promises.unlink(row.path);
+    await copyToProfile(rows, destination.id);
+    if (move) for (const row of rows) await (adapter.removeSaveUnit ? adapter.removeSaveUnit(row) : fs.promises.unlink(row.path));
     setProfileSaves(await readProfileSaves(profiles));
     setTableSelection([]);
   });
@@ -429,15 +471,11 @@ function SaveGamesPage(props) {
   const exportSelectedSaves = async rows => runBusy(async () => {
     const destinationRoot = await api.selectDir({ title: t('Choose where to export selected saves') });
     if (destinationRoot === undefined) return;
-    const destination = path.join(destinationRoot, gameName, new Date().toISOString().replace(/[:.]/g, '-'));
-    await fs.promises.mkdir(destination, { recursive: true });
-    const used = new Set();
-    for (const [index, row] of rows.entries()) {
-      let name = row.name;
-      if (used.has(name.toLowerCase())) name = `${row.gameId}-${index + 1}-${name}`;
-      used.add(name.toLowerCase());
-      await fs.promises.copyFile(row.path, path.join(destination, name), fs.constants.COPYFILE_EXCL);
-    }
+    const exportRoot = path.join(destinationRoot, gameName);
+    await fs.promises.mkdir(exportRoot, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const destination = await fs.promises.mkdtemp(path.join(exportRoot, `${timestamp}-`));
+    await exportSaveUnits(adapter, rows, destination);
     await api.sendNotification({ id: `${gameId}-selected-saves-exported`, type: 'success', message: t('Exported {{count}} saves.', { count: rows.length }) });
   });
 
@@ -483,7 +521,7 @@ function SaveGamesPage(props) {
       ...save,
       id: `live:${encodeURIComponent(save.path)}`,
       kind: 'live',
-      source: `${gameIdForSave(save)}: ${save.accountLabel}`,
+      source: `${versionNameForSave(save)}: ${save.accountLabel}`,
       actionLabel: t('Backup'),
       actionTitle: t('Back up to profile “{{profile}}”', { profile: destinationProfile?.name || t('none') }),
       actionDisabled: busy || destinationProfile === undefined,
@@ -493,7 +531,7 @@ function SaveGamesPage(props) {
       ...save,
       id: `profile:${encodeURIComponent(save.path)}`,
       kind: 'profile',
-      source: `${t('Backup')}: ${t('Profile')} ${save.profileName} · ${gameIdForSave(save)}`,
+      source: `${t('Backup')}: ${t('Profile')} ${save.profileName} · ${versionNameForSave(save)}`,
       actionLabel: t('To game'),
       actionTitle: t('Copy this profile backup into a save location'),
       actionDisabled: busy || noAccounts,
@@ -501,7 +539,7 @@ function SaveGamesPage(props) {
     })),
     ...saveMods.flatMap(mod => mod.files.map(save => ({
       ...save,
-      id: `mod:${mod.id}:${save.gameId}:${encodeURIComponent(save.path)}`,
+      id: `mod:${mod.id}:${save.versionId}:${encodeURIComponent(save.path)}`,
       kind: 'mod',
       source: `${t('Mod')}: ${mod.name}`,
       actionLabel: t('Import'),
@@ -638,6 +676,21 @@ function SaveGamesPage(props) {
   );
 }
 
+/**
+ * @typedef {object} SavePageConfig
+ * @property {string} gameId Vortex game identifier.
+ * @property {string} gameName
+ * @property {Array<{id: string, label: string, folder?: string}>} versions Save variants and live subfolders.
+ * @property {string} [defaultVersionId]
+ * @property {string} [saveExtension]
+ * @property {string[]} importExtensions
+ * @property {string} liveSourceName
+ * @property {string} addLocationTitle
+ * @property {string} noLocationsMessage
+ * @property {import('./save-game-adapter.js').SaveGameAdapter} adapter
+ */
+
+/** @param {SavePageConfig} config */
 function registerSaveGamePage(context, config) {
   const adapterMethods = [
     'getSaveRoot', 'listManagedAccounts', 'getProfileSavePath', 'listSaves',
@@ -648,6 +701,7 @@ function registerSaveGamePage(context, config) {
       || typeof config.noLocationsMessage !== 'string'
       || !Array.isArray(config.versions) || config.versions.length === 0
       || config.versions.some(version => typeof version.id !== 'string' || typeof version.label !== 'string')
+      || (config.defaultVersionId !== undefined && !config.versions.some(version => version.id === config.defaultVersionId))
       || !Array.isArray(config.importExtensions) || typeof config.adapter !== 'object'
       || adapterMethods.some(method => typeof config.adapter[method] !== 'function')) {
     throw new Error('Save games page requires game metadata, import extensions, save versions, and a complete adapter.');

@@ -76,7 +76,7 @@ module.exports = {
 };
 ```
 
-Each `versions` entry describes one save variant. Its `id` is carried on table rows and passed to `getProfileSavePath`; `folder` is the subfolder inside a multi-version live location. Use `folder: ''` when that version stores saves directly in the location. A single-version game can provide one entry.
+Each `versions` entry describes one save variant. Its `id` is carried on table rows as `versionId` and passed to `getProfileSavePath`; `folder` is the subfolder inside a multi-version live location. Use `folder: ''` when that version stores saves directly in the location. A single-version game can provide one entry.
 
 ## Adapter contract
 
@@ -87,16 +87,20 @@ The shared page calls these functions. Keep them game-specific and return the sa
 | `getSaveRoot()` | Returns the default directory to scan or open. |
 | `listManagedAccounts(userDataPath, saveRoot)` | Returns live save locations as `{ path, label, direct }`. `direct` means the location itself contains save files; otherwise the page appends each configured version folder. Persist custom/ignored paths under `userDataPath`. |
 | `getProfileSavePath(userDataPath, profileId, versionId)` | Returns the destination directory for one Vortex profile and save variant. Validate profile ids before joining paths. |
-| `listSaves(folderPath)` | Returns files in one save directory as `{ name, size, modified }`. |
-| `collectSaveFiles(rootPath)` | Recursively finds importable saves and returns `{ path, name, gameId }` entries. Set `gameId` to the matching configured version id when the path or file identifies it. |
-| `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. Slot allocation and duplicate detection belong here because games use different naming rules. |
+| `listSaves(folderPath)` | Returns logical saves with `{ name, path, root, members, size, modified }`. `members` contains the real file paths relative to `root`. |
+| `collectSaveFiles(rootPath)` | Recursively finds importable saves and returns complete logical saves. `versionId` identifies the save variant when the adapter can infer it. |
+| `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. The base class checks duplicates and calls `planSaveCopies` for game-specific filename allocation. |
 | `addManagedAccount(userDataPath, saveRoot, path)` | Validates and remembers a user-selected live save location. |
 | `forgetManagedAccount(userDataPath, saveRoot, path)` | Removes a remembered location without deleting save files. |
 | `readProgress(path, save)` | Optional. Reads and extracts structured progress for the table column. Return `undefined` when the format is unknown or unreadable. |
 
 The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific filename allocation. Watch Dogs 2 uses this override to allocate numbered files.
 
-The base class can scan and copy all three shapes. The current page still uses file-specific actions for export and deletion, so a game with folder saves should wait for those actions to support complete save units before enabling the page.
+The page passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Implement `copySaveUnit` and `removeSaveUnit` when adapting an existing adapter that does not inherit from the base class.
+
+Export uses `<version>/<source-kind>-<selection-index>/<original filename>` inside the export folder. Archive that folder to re-import saves with the original filenames and companion files intact.
+
+Watch Dogs 2 plans live restores separately from backup numbering. The playable destinations are `2.save` through `4.save`. The companion file keeps `1.save`. Older backups with ambiguous filenames require a slot choice. The confirmation shows which files will be written, and any displaced file is backed up to the destination profile first.
 
 The page maps the three source groups to common actions: live saves can be backed up to a profile, profile saves can be copied to a live location, and mod-installed saves can be imported to a profile. If a game has different restore or source semantics, implement those operations in its adapter before reusing the table component.
 
