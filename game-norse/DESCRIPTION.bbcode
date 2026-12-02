@@ -11,6 +11,7 @@ This extension adds NORSE: Oath of Blood modding support to Vortex Mod Manager.
 
 [b]🛠️ Mod Installation Notes:[/b]
 [list]
+[*]UE4SS Script-LogicMod Combo mods install to the game folder.[/*]
 [*]UE4SS Script-LogicMod Combo mods with both a "Content" and a "Binaries" folder install to the "Norse" folder.[/*]
 [*]UE4SS LogicMods (Blueprint) mods with a "LogicMods" folder install to the "Norse\Content\Paks\LogicMods" folder.[/*]
 [*]UE Sortable Pak mods with a ".pak" file install to the "Norse\Content\Paks\~mods" folder.[/*]
@@ -20,6 +21,7 @@ This extension adds NORSE: Oath of Blood modding support to Vortex Mod Manager.
 [*]Root Folder mods with a top-level folder such as "Norse", "Engine" or "Content" install to the game folder.[/*]
 [*]Config (Local AppData) mods with a config file such as "engine.ini" or "game.ini" install to the game's config folder.[/*]
 [*]Saves (Local AppData) mods with a ".sav" file install to the game's save folder.[/*]
+[*]Norserules mods are recognised by a ".ini" file and an "engine.ini", "game.ini", "gameusersettings.ini", "input.ini", "scalability.ini", "hardware.ini" or one of 6 other named files.[/*]
 [*]Any other mod not described above installs to the "Norse\Binaries\Win64" folder.[/*]
 [*]Archives with a FOMOD installer (a "fomod" folder with ModuleConfig.xml) are handed to Vortex's built-in FOMOD installer instead.[/*]
 [/list]
@@ -37,6 +39,14 @@ This extension adds NORSE: Oath of Blood modding support to Vortex Mod Manager.
 Packaging rules for NORSE: Oath of Blood mods, so Vortex installs them to the right place.
 
 Vortex decides what a mod is by looking at the files and folders inside the archive. It tries each installer in order and the first one that matches wins, so archive layout is what determines where your mod ends up.
+
+========================================================================
+
+Norsepack:
+
+Handled by the "testNorsePack" installer. Inspect the extension source for the exact archive layout it expects.
+
+  Installs to: the game folder
 
 ========================================================================
 
@@ -228,6 +238,12 @@ Save files are deployed to the game's save folder in your user profile.
 
   Common mistakes:
     - Including an example save alongside a normal mod - the archive is then treated as a save, not a mod.
+
+========================================================================
+
+Norserules:
+
+Recognised when the archive contains a ".ini" file and a "engine.ini", "game.ini", "gameusersettings.ini", "input.ini", "scalability.ini", "hardware.ini", "deviceprofiles.ini", "compat.ini", "runtimeoptions.ini", "gameplaytags.ini", "enhancedinput.ini" or "consolevariables.ini" file.
 
 ========================================================================
 

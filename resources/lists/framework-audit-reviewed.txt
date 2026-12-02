@@ -295,3 +295,5 @@ reddeadredemption2|Red Dead Offline|rdr2mods.com content mod, installed through 
 reddeadredemption2|file:teleportdata.json|Rampage Trainer saved teleports inside RampageFiles, which the root installer takes.
 reddeadredemption2|file:hotkeydb.json|Rampage Trainer hotkeys inside RampageFiles, which the root installer takes.
 reddeadredemption2|file:vehicleconfig.json|RDR2 Addon Vehicles config. Add-ons replace the whole file and need a manual merge.
+godofwarragnarok|mod:202|GoWR MIO. winmm.dll plus mod\ ini files unpacked to the game root, which the default install does (the mod path is the game root). Replaces GoWR-Script-Loader rather than stacking on it (same winmm.dll); script mods load from the same mod folder.
+horizonzerodawnremastered|Python|Mods that run .bat or Python installers patching the game archives in place with admin rights. Nothing a mod manager can deploy.

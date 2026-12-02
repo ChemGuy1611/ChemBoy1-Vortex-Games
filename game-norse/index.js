@@ -2,10 +2,10 @@
 Name: NORSE: Oath of Blood Vortex Extension
 Structure: Unreal Engine 4-5 Game
 Author: ChemBoy1
-Version: 1.1.2
-Date: 2026-11-23
+Version: 1.2.1
+Date: 2026-12-01
 Notes:
-- The game is Unreal Engine 5.6.0. No Norse mod has used UE4SS yet; other UE 5.6 games needed a hand-made ue4ss\UE4SS_Signatures\*.lua next to stock UE4SS, which the Download UE4SS button does not provide, so UE4SS may not start until a signature file is added.
+- The game is Unreal Engine 5.6.0. The Norse framework mods (NMMF, Norse Patcher and the rest) are built for UE4SS v4.0.0, which the Download UE4SS button installs. Their pack manifests (ue4ss\NorsePacks\_<Pack>.ini) install with them through the Norse pack installer.
 - The shipping exe name (Norse-Win64-Shipping.exe) and the Save folder layout (flat SaveGames or a user id subfolder) are unverified: no install was available and PCGamingWiki lists no paths. Config is confirmed by the General Tweaks mod page: %LOCALAPPDATA%\Norse\Saved\Config\Windows.
 - Xbox: the Microsoft Store listing (TripwireInteractiveLLC.NORSEOathofBlood) has no PC package yet.
 ////////////////////////////////////////////////*/
@@ -298,6 +298,26 @@ const LOGICMODS_ID = `${GAME_ID}-logicmods`;
 const LOGICMODS_NAME = "UE4SS LogicMods (Blueprint)";
 const UE4SSCOMBO_ID = `${GAME_ID}-ue4sscombo`;
 const UE4SSCOMBO_NAME = "UE4SS Script-LogicMod Combo";
+const NORSEPACK_ID = `${GAME_ID}-norsepack`; //installer id only - packs install as the UE4SS combo mod type
+const NORSEPACK_FOLDERS = ["norsepacks"]; //lowercase - Norse framework pack manifests (ue4ss\NorsePacks\_<Pack>.ini, beside ue4ss\Mods)
+//Norse framework rule files. Both mod types target ue4ss\Mods (created in setup) and deploy into
+//the framework's own folder, so Vortex creates and tags that folder itself.
+const NORSERULES_ID = `${GAME_ID}-norserules`; //installer id only - installs as NORSEPATCH_ID or NMMFPAGE_ID
+const NORSEPATCH_ID = `${GAME_ID}-norsepatch`;
+const NORSEPATCH_NAME = "NorsePatcher Patch";
+const NORSEPATCH_PATH_PARTS = ["NorsePatcher", "patches"]; //under ue4ss\Mods - NorsePatcher reads every *.ini in this folder
+const NORSEPATCH_FOLDERS = ["patches"]; //lowercase - archive folder that holds patch files
+const NORSEPATCH_EXTS = [".ini"];
+const NORSEPATCH_DOC_EXTS = [".txt", ".md"]; //readmes that may ship beside loose rule files - not installed
+const NORSEPATCH_ANCHOR_FOLDERS = ["binaries", "ue4ss", "norsepacks", "content"]; //lowercase - layouts other installers place
+const NMMFPAGE_ID = `${GAME_ID}-nmmfpage`;
+const NMMFPAGE_NAME = "NMMF Settings Page";
+const NMMFPAGE_PATH_PARTS = ["NMMF", "pages"]; //under ue4ss\Mods - NMMF reads every *.ini in this folder
+const NMMFPAGE_TRANSLATION_PATH_PARTS = ["NMMF", "Translations"]; //under ue4ss\Mods - <Mod>_<language>.txt files
+const NMMFPAGE_FOLDERS = ["pages"]; //lowercase - archive folder that holds page files
+const NMMFPAGE_TRANSLATION_FOLDERS = ["translations"]; //lowercase - archive folder that holds translation files
+const NMMFPAGE_TRANSLATION_EXTS = [".txt"];
+const NMMFPAGE_KEYS = ["title", "header", "switch", "choice", "slider"]; //lowercase - NMMF page line keys
 const LOGICMODS_FOLDER = "LogicMods";
 const LOGICMODS_PATH = path.join(EPIC_CODE_NAME, "Content", "Paks", LOGICMODS_FOLDER); //ends in the folder so a pak mod switched to this type deploys directly into it
 const LOGICMODS_EXT = ".pak";
@@ -1106,6 +1126,224 @@ async function installUe4ssCombo(files, workingDir) {
     instructions.push({ type: "attribute", key: LO_ATTRIBUTE_UE4SS, value: ue4ssModFolders[0] }); //!only picking one folder to have a string. Can change to array if needed, but need to change in load order modId function too.
     log("warn", `Installer: UE4SS LO attribute: ${ue4ssModFolders.join(", ")}`);
   }
+  return Promise.resolve({ instructions });
+}
+
+//Test for Norse framework packs: a pack manifest in ue4ss\NorsePacks, which sits beside ue4ss\Mods
+//and so is dropped by the UE4SS DLL and script installers. Every Norse framework reads these
+//manifests for its requirement checks, so a missing one switches off every pack that requires it.
+function testNorsePack(files, gameId) {
+  const isPack = files.some((file) =>
+    file.split(path.sep).some((segment) => NORSEPACK_FOLDERS.includes(segment.toLowerCase())),
+  );
+  let supported = gameId === spec.game.id && isPack;
+
+  // Test for a mod installer
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Install Norse framework packs with their full Binaries tree, so the NorsePacks manifest lands
+//beside ue4ss\Mods. Archives packed from below Binaries are anchored on the folder that holds
+//NorsePacks (ue4ss itself, or a bare NorsePacks + Mods pair) and placed in the ue4ss folder.
+async function installNorsePack(api, files) {
+  const segmentsOf = (file) => file.split(path.sep);
+  const anchorIn = (file, names) =>
+    segmentsOf(file).findIndex((segment) => names.includes(segment.toLowerCase()));
+  let anchorFile = files.find((file) => anchorIn(file, ["binaries"]) !== -1);
+  let anchorAt;
+  let destinationRoot;
+  if (anchorFile !== undefined) {
+    anchorAt = anchorIn(anchorFile, ["binaries"]);
+    destinationRoot = EPIC_CODE_NAME;
+  } else {
+    //everything beside NorsePacks (ue4ss\Mods, or a bare Mods folder) goes into the ue4ss folder
+    anchorFile = files.find((file) => anchorIn(file, NORSEPACK_FOLDERS) !== -1);
+    anchorAt = anchorIn(anchorFile, NORSEPACK_FOLDERS);
+    destinationRoot = path.join(BINARIES_PATH, UE4SS_FOLDER);
+  }
+  const rootPrefix =
+    anchorAt <= 0 ? "" : segmentsOf(anchorFile).slice(0, anchorAt).join(path.sep) + path.sep;
+  //enabled.txt is left out when the UE4SS load order writes mods.txt, same as the DLL installer
+  const loEnabled =
+    ue4ssLoadOrder && (api.store.getState()?.settings?.[GAME_ID]?.ue4ssLoEnabled ?? true);
+  const filtered = files.filter(
+    (file) =>
+      !file.endsWith(path.sep) &&
+      file.startsWith(rootPrefix) &&
+      !(loEnabled && path.basename(file).toLowerCase() === ENABLEDTXT_FILE),
+  );
+  const instructions = filtered.map((file) => ({
+    type: "copy",
+    source: file,
+    destination: path.join(destinationRoot, file.slice(rootPrefix.length)),
+  }));
+  instructions.push({ type: "setmodtype", value: UE4SSCOMBO_ID });
+  //The UE4SS mod folder is the one directly under ue4ss\Mods that holds a dlls or Scripts folder.
+  //Content packs that only add rule files to a framework's folder have none, so they never take
+  //over the framework's load order row.
+  const codeFolders = [DLL_FOLDER.toLowerCase(), SCRIPTS_FOLDER.toLowerCase()];
+  const ue4ssModFolders = [
+    ...new Set(
+      filtered
+        .map((file) => {
+          const segments = segmentsOf(file.slice(rootPrefix.length));
+          const modsAt = segments.findIndex(
+            (segment, i) =>
+              i > 0 &&
+              segment.toLowerCase() === "mods" &&
+              segments[i - 1].toLowerCase() === UE4SS_FOLDER.toLowerCase(),
+          );
+          return modsAt !== -1 &&
+            modsAt + 3 < segments.length &&
+            codeFolders.includes(segments[modsAt + 2].toLowerCase())
+            ? segments[modsAt + 1]
+            : undefined;
+        })
+        .filter(Boolean),
+    ),
+  ];
+  if (ue4ssModFolders.length) {
+    instructions.push({ type: "attribute", key: LO_ATTRIBUTE_UE4SS, value: ue4ssModFolders[0] });
+  }
+  return Promise.resolve({ instructions });
+}
+
+//True when a file sits directly in a folder with one of these (lowercase) names
+const isInNorseFolder = (file, folders) =>
+  folders.includes(path.basename(path.dirname(file)).toLowerCase());
+
+//Test for Norse framework rule files (*.ini): NorsePatcher patches and NMMF settings pages, in a
+//patches or pages folder, or loose in one folder. Archives with a full game path, a NorsePacks
+//manifest or other mod folders are left to the installers that place those layouts.
+function testNorseRules(files, gameId) {
+  const segmentsOf = (file) => file.split(path.sep).map((segment) => segment.toLowerCase());
+  const fileList = files.filter((file) => !file.endsWith(path.sep));
+  const ruleFiles = fileList.filter((file) =>
+    NORSEPATCH_EXTS.includes(path.extname(file).toLowerCase()),
+  );
+  const isAnchored = fileList.some((file) =>
+    segmentsOf(path.dirname(file)).some((segment) => NORSEPATCH_ANCHOR_FOLDERS.includes(segment)),
+  );
+  const inPatchesFolder =
+    ruleFiles.length > 0 && ruleFiles.every((file) => isInNorseFolder(file, NORSEPATCH_FOLDERS));
+  const inPagesFolder =
+    ruleFiles.length > 0 && ruleFiles.every((file) => isInNorseFolder(file, NMMFPAGE_FOLDERS));
+  const isLoose =
+    ruleFiles.length > 0 &&
+    new Set(ruleFiles.map((file) => path.dirname(file))).size === 1 &&
+    !ruleFiles.some((file) => CONFIG_FILES.includes(path.basename(file).toLowerCase())) &&
+    fileList.every((file) =>
+      [...NORSEPATCH_EXTS, ...NORSEPATCH_DOC_EXTS].includes(path.extname(file).toLowerCase()),
+    );
+  let supported =
+    gameId === spec.game.id && !isAnchored && (inPatchesFolder || inPagesFolder || isLoose);
+
+  // Test for a mod installer
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Which framework a loose .ini belongs to, from its contents. A NorsePatcher patch's first section
+//names an object path ([/Game/...]); an NMMF page has [Mod] sections with Title/Header/Switch/
+//Choice/Slider lines. The other Norse frameworks use other keys, so they match neither.
+async function readNorseRuleKind(filePath) {
+  try {
+    const data = await fsp.readFile(filePath);
+    const text =
+      data[0] === 0xff && data[1] === 0xfe
+        ? data.toString("utf16le", 2)
+        : data.toString("utf8").replace(/^﻿/, "");
+    const lines = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith(";") && !line.startsWith("#"));
+    if (lines.length === 0) return undefined;
+    if (lines[0].startsWith("[/")) return NORSEPATCH_ID;
+    const isPageKey = (line) =>
+      NMMFPAGE_KEYS.includes(line.split("=")[0].trim().toLowerCase()) && line.includes("=");
+    if (lines[0].startsWith("[") && lines.some(isPageKey)) return NMMFPAGE_ID;
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+//Install Norse framework rule files flat into the framework's folder under ue4ss\Mods: patches to
+//NorsePatcher\patches, pages to NMMF\pages (with any Translations files to NMMF\Translations).
+//Each framework reads only that folder. Readmes stay out so they never clash with the framework's
+//own README.txt there. Loose .ini files that read as neither keep the install they had before.
+async function installNorseRules(api, files, destinationPath) {
+  const fileList = files.filter((file) => !file.endsWith(path.sep));
+  const ruleFiles = fileList.filter((file) =>
+    NORSEPATCH_EXTS.includes(path.extname(file).toLowerCase()),
+  );
+  let modType;
+  if (ruleFiles.every((file) => isInNorseFolder(file, NORSEPATCH_FOLDERS))) {
+    modType = NORSEPATCH_ID;
+  } else if (ruleFiles.every((file) => isInNorseFolder(file, NMMFPAGE_FOLDERS))) {
+    modType = NMMFPAGE_ID;
+  } else {
+    const kinds = await Promise.all(
+      ruleFiles.map((file) => readNorseRuleKind(path.join(destinationPath, file))),
+    );
+    if (kinds.every((kind) => kind === NORSEPATCH_ID)) modType = NORSEPATCH_ID;
+    else if (kinds.every((kind) => kind === NMMFPAGE_ID)) modType = NMMFPAGE_ID;
+  }
+  if (modType === undefined) {
+    log("warn", `Loose .ini files are not Norse framework rule files, using the fallback installer`);
+    return installBinaries(api, files, destinationPath);
+  }
+  const ruleFolder = modType === NORSEPATCH_ID ? NORSEPATCH_PATH_PARTS : NMMFPAGE_PATH_PARTS;
+  const copies = ruleFiles.map((file) => [file, path.join(...ruleFolder, path.basename(file))]);
+  if (modType === NMMFPAGE_ID) {
+    fileList
+      .filter(
+        (file) =>
+          NMMFPAGE_TRANSLATION_EXTS.includes(path.extname(file).toLowerCase()) &&
+          isInNorseFolder(file, NMMFPAGE_TRANSLATION_FOLDERS),
+      )
+      .forEach((file) =>
+        copies.push([file, path.join(...NMMFPAGE_TRANSLATION_PATH_PARTS, path.basename(file))]),
+      );
+  }
+  const seen = new Set();
+  const instructions = [];
+  for (const [source, destination] of copies) {
+    if (seen.has(destination.toLowerCase())) {
+      log("warn", `Skipped duplicate Norse rule file name: ${source}`);
+      continue;
+    }
+    seen.add(destination.toLowerCase());
+    instructions.push({ type: "copy", source, destination });
+  }
+  instructions.push({ type: "setmodtype", value: modType });
   return Promise.resolve({ instructions });
 }
 
@@ -3387,6 +3625,40 @@ function applyGame(context, gameSpec) {
       () => Promise.resolve(false),
       { name: DLL_NAME },
     );
+    context.registerModType(
+      NORSEPATCH_ID,
+      60,
+      (gameId) => {
+        var _a;
+        return (
+          gameId === GAME_ID &&
+          !!((_a = context.api.getState().settings.gameMode.discovered[gameId]) === null ||
+          _a === void 0
+            ? void 0
+            : _a.path)
+        );
+      },
+      (game) => pathPattern(context.api, game, path.join("{gamePath}", SCRIPTS_PATH)), //files carry NorsePatcher\patches
+      () => Promise.resolve(false),
+      { name: NORSEPATCH_NAME },
+    );
+    context.registerModType(
+      NMMFPAGE_ID,
+      61,
+      (gameId) => {
+        var _a;
+        return (
+          gameId === GAME_ID &&
+          !!((_a = context.api.getState().settings.gameMode.discovered[gameId]) === null ||
+          _a === void 0
+            ? void 0
+            : _a.path)
+        );
+      },
+      (game) => pathPattern(context.api, game, path.join("{gamePath}", SCRIPTS_PATH)), //files carry NMMF\pages and NMMF\Translations
+      () => Promise.resolve(false),
+      { name: NMMFPAGE_NAME },
+    );
   }
   context.registerModType(
     BINARIES_ID,
@@ -3487,6 +3759,9 @@ function applyGame(context, gameSpec) {
   if (hasModKit === true) {
     context.registerInstaller(MODKITMOD_ID, 25, testModKitMod, installModKitMod);
   }
+  context.registerInstaller(NORSEPACK_ID, 25, testNorsePack, (files) =>
+    installNorsePack(context.api, files),
+  ); //Norse framework packs - ahead of the combo, DLL and root installers so the NorsePacks manifest is kept. Shares 25 with ModKit, whose .uplugin test never matches a pack
   context.registerInstaller(UE4SSCOMBO_ID, 26, testUe4ssCombo, installUe4ssCombo); //not gated on ue4ssLoadOrder - also handles mods with both Binaries and Content folders that are not for UE4SS
   if (ue4ssLoadOrder) {
     context.registerInstaller(LOGICMODS_ID, 27, testLogic, installLogic);
@@ -3513,6 +3788,11 @@ function applyGame(context, gameSpec) {
     installConfig(context.api, files),
   );
   context.registerInstaller(SAVE_ID, 43, testSave, (files) => installSave(context.api, files));
+  if (ue4ssLoadOrder) {
+    context.registerInstaller(NORSERULES_ID, 47, testNorseRules, (files, destinationPath) =>
+      installNorseRules(context.api, files, destinationPath),
+    ); //Norse framework rule files (NorsePatcher patches, NMMF pages) - after config (named .ini files) and save, before the binaries catch-all
+  }
   context.registerInstaller(BINARIES_ID, 49, testBinaries, (files, fileName) =>
     installBinaries(context.api, files, fileName),
   );

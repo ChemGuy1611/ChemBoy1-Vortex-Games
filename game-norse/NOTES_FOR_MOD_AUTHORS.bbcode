@@ -5,6 +5,14 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 
 ========================================================================
 
+Norsepack:
+
+Handled by the "testNorsePack" installer. Inspect the extension source for the exact archive layout it expects.
+
+  Installs to: the game folder
+
+========================================================================
+
 Combo Mods (pak + UE4SS script/DLL together):
 
 Use this layout when one download ships both game content and UE4SS mods. It is recognised by the presence of BOTH a "Content" folder and a "Binaries" folder, laid out exactly as they appear inside the game folder.
@@ -193,6 +201,12 @@ Save files are deployed to the game's save folder in your user profile.
 
   Common mistakes:
     - Including an example save alongside a normal mod - the archive is then treated as a save, not a mod.
+
+========================================================================
+
+Norserules:
+
+Recognised when the archive contains a ".ini" file and a "engine.ini", "game.ini", "gameusersettings.ini", "input.ini", "scalability.ini", "hardware.ini", "deviceprofiles.ini", "compat.ini", "runtimeoptions.ini", "gameplaytags.ini", "enhancedinput.ini" or "consolevariables.ini" file.
 
 ========================================================================
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.1] - 2026-12-01
+
+- Added: NMMF settings pages (.ini) now install to the NMMF pages folder, along with any translation files, whether the mod ships them loose or in a pages folder.
+- Fixed: Norse Patcher no longer shows as a manual mod on the UE4SS load order page.
+
+## [1.2.0] - 2026-12-01
+
+- Fixed: Norse framework mods (NMMF, Norse Patcher, Norse Tagger and the rest) now install their pack file in ue4ss\NorsePacks. Without it, mods that need another framework switched themselves off. Reinstall any Norse framework mods installed before this update.
+- Added: Norse Patcher patch files (.ini) now install to the Norse Patcher patches folder, whether the mod ships them loose or in a patches folder.
+
 ## [1.1.2] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

@@ -238,6 +238,15 @@ order file back (see `VORTEX_LOAD_ORDER.md`, "A purge followed by a deploy write
 
 - `hardlink_activator` needs staging and game on the same volume; otherwise it's not supported and
   Vortex falls back (e.g. to `move_activator`).
+- **Every mod type's target folder must already exist.** `HardLinkActivator.isSupported` runs
+  `fs.accessSync(modPaths[typeId], W_OK)` for each registered type, and a missing folder throws the
+  same as a read-only one ("Can't write to output directory"). Because `allTypesSupported` needs
+  every type to pass, one missing target takes hardlink deployment away from the whole game. This
+  check runs before `deployMods`, so the `ensureDirWritableAsync(destinationPath)` there never gets
+  the chance to create the folder. Create each type's target in `setup()` with
+  `vfs.ensureDirWritableAsync()` (see [REGISTER_GAME.md](REGISTER_GAME.md) `setup()`). Folders
+  _below_ a target are fine: `LinkingDeployment.ensureDir` creates them per file at link time and
+  tags each with `__folder_managed_by_vortex`.
 - Deployment is serialized by the activation lock — `await-activation` exists for callers that
   must wait.
 - The manifest is the source of truth for "what Vortex owns"; editing the game folder by hand

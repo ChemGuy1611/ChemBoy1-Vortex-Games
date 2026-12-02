@@ -8,6 +8,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 
 | Mod Type | Archive must contain | Installs to |
 | --- | --- | --- |
+| Norsepack | - | the game folder |
 | Combo Mods (pak + UE4SS script/DLL together) | both a `Content` and a `Binaries` folder | `Norse` |
 | Blueprint Mods (LogicMods) | a `LogicMods` folder | `Norse\Content\Paks\LogicMods` |
 | Pak Mods | a `.pak` file | `Norse\Content\Paks\~mods` |
@@ -17,9 +18,16 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | Root / Game Folder Mods | a top-level folder such as `Norse`, `Engine` or `Content` | the game folder |
 | Config File Mods | a config file such as `engine.ini` or `game.ini` | the game's config folder |
 | Save Game Files | a `.sav` file | the game's save folder |
+| Norserules | a `.ini` file and a `engine.ini`, `game.ini`, `gameusersettings.ini`, `input.ini`, `scalability.ini`, `hardware.ini`, `deviceprofiles.ini`, `compat.ini`, `runtimeoptions.ini`, `gameplaytags.ini`, `enhancedinput.ini` or `consolevariables.ini` file | - |
 | Fallback Installer | anything not matched above with no pak file | `Norse\Binaries\Win64` |
 
 Paths are relative to the game's install folder. Config and save folders are in your user profile, not the game's install folder.
+
+## Norsepack
+
+Handled by the `testNorsePack` installer. Inspect the extension source for the exact archive layout it expects.
+
+Installs to: the game folder
 
 ## Combo Mods (pak + UE4SS script/DLL together)
 
@@ -211,6 +219,10 @@ Installs to: the game's save folder
 **Common mistakes:**
 
 - Including an example save alongside a normal mod - the archive is then treated as a save, not a mod.
+
+## Norserules
+
+Recognised when the archive contains a `.ini` file and a `engine.ini`, `game.ini`, `gameusersettings.ini`, `input.ini`, `scalability.ini`, `hardware.ini`, `deviceprofiles.ini`, `compat.ini`, `runtimeoptions.ini`, `gameplaytags.ini`, `enhancedinput.ini` or `consolevariables.ini` file.
 
 ## Fallback Installer
 

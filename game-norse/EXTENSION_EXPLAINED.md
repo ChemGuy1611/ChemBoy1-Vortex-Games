@@ -10,7 +10,7 @@
 
 ### Notes
 
-- The game is Unreal Engine 5.6.0. No Norse mod has used UE4SS yet; other UE 5.6 games needed a hand-made ue4ss\UE4SS_Signatures\*.lua next to stock UE4SS, which the Download UE4SS button does not provide, so UE4SS may not start until a signature file is added.
+- The game is Unreal Engine 5.6.0. The Norse framework mods (NMMF, Norse Patcher and the rest) are built for UE4SS v4.0.0, which the Download UE4SS button installs. Their pack manifests (ue4ss\NorsePacks\_<Pack>.ini) install with them through the Norse pack installer.
 - The shipping exe name (Norse-Win64-Shipping.exe) and the Save folder layout (flat SaveGames or a user id subfolder) are unverified: no install was available and PCGamingWiki lists no paths. Config is confirmed by the General Tweaks mod page: %LOCALAPPDATA%\Norse\Saved\Config\Windows.
 - Xbox: the Microsoft Store listing (TripwireInteractiveLLC.NORSEOathofBlood) has no PC package yet.
 
@@ -73,6 +73,8 @@ Mod types define where each category of mod gets deployed:
 | UE Sortable Pak Mod | `norse-uesortablepak` | 25 | `{gamePath}/Norse/Content/Paks/~mods` |
 | UE4SS Script Mod | `norse-scripts` | 50 | `{gamePath}/Norse/Binaries/Win64/ue4ss/Mods` |
 | UE4SS DLL Mod | `norse-ue4ssdll` | 52 | `{gamePath}/Norse/Binaries/Win64/ue4ss/Mods` |
+| NorsePatcher Patch | `norse-norsepatch` | 60 | `{gamePath}/Norse/Binaries/Win64/ue4ss/Mods` |
+| NMMF Settings Page | `norse-nmmfpage` | 61 | `{gamePath}/Norse/Binaries/Win64/ue4ss/Mods` |
 | Binaries (Engine Injector) | `norse-binaries` | 54 | `{gamePath}/Norse/Binaries/Win64` |
 | UE4SS | `norse-ue4ss` | 56 | `{gamePath}/Norse/Binaries/Win64` |
 | Config (Local AppData) | `norse-config` | 62 | `?` |
@@ -84,6 +86,7 @@ Installers run in priority order (lower number = tested first). The first instal
 
 | Installer ID | Priority |
 | --- | --- |
+| `norse-norsepack` | 25 |
 | `norse-ue4sscombo` | 26 |
 | `norse-logicmods` | 27 |
 | `norse-uesortablepak` | 29 |
@@ -93,6 +96,7 @@ Installers run in priority order (lower number = tested first). The first instal
 | `norse-root` | 39 |
 | `norse-config` | 41 |
 | `norse-save` | 43 |
+| `norse-norserules` | 47 |
 | `norse-binaries` | 49 |
 
 ## Toolbar Actions

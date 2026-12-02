@@ -232,7 +232,9 @@ Vortex itself uses `context.registerGameStub(game, extensionDownloadInfo)` for g
 
 Runs every time the user activates this game in Vortex. Typical uses:
 
-- Create mod subdirectories with `vfs.ensureDirWritableAsync()`
+- Create mod subdirectories with `vfs.ensureDirWritableAsync()` — one for every mod type's target
+  folder. A missing target makes hardlink deployment unavailable for the whole game; see
+  [VORTEX_DEPLOYMENT.md](VORTEX_DEPLOYMENT.md) Gotchas.
 - Copy default config files if missing
 - Write `mods.txt` for UE4SS mods
 

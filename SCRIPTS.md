@@ -1866,7 +1866,7 @@ One block per game with something to check, each row tagged with what it needs:
 - **`extra-exts`** — dependents ship an extension beside their paks that the pak installer would drop. The usual fix is `PAKMOD_EXTRA_EXTS`.
 - **`loose-files`** — dependents ship an unhandled extension away from any pak, and `index.js` never names the candidate (a named framework already has an installer for its mods' files). The usual fix is a new mod type or installer.
 - **`native-code`** — the candidate ships a `.dll`, `.asi` or `.exe` and `index.js` never names it. Check whether it installs correctly or needs a requirement entry.
-- **`external`** — an off-site requirement that at least 3 top mods list and `index.js` never names. There is no archive to read, so check it by hand.
+- **`external`** — an off-site requirement that at least 3 top mods list and `index.js` never names. There is no archive to read, so check it by hand. Links to the stock UE4SS GitHub project (`UE4SS-RE/RE-UE4SS`) are left out, since the extensions install it; a custom UE4SS build hosted elsewhere is still reported.
 - **`fingerprint`** — a file name recurring across sampled mods.
 - **`loader-build`** (Unity) — the candidate ships a BepInEx or MelonLoader core tree and is not the page the game's `BEPINEX_PAGE_NO`, `MELON_PAGE_NO` or `CUSTOMLOADER_PAGE_NO` points at. If it is more than a stock repack, the usual fix is that page constant.
 - **`custom-loader`** (Unity) — the candidate ships a proxy dll or `.exe` with no such tree, and `index.js` never names it. The usual fix is the `hasCustomLoader` toggle set.

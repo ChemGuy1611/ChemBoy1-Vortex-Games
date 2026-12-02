@@ -25,7 +25,8 @@ Two signals, both from the Nexus v2 GraphQL API:
      native-code The candidate ships a .dll/.asi/.exe and index.js never names it. Check
                  whether it installs correctly or needs a requirement entry.
      external    Off-site requirement listed by several top mods, and index.js never
-                 names it. No archive to read, so check by hand.
+                 names it. No archive to read, so check by hand. Links to the stock UE4SS
+                 GitHub project (UE4SS-RE/RE-UE4SS) are left out: the extensions install it.
    A candidate with none of these is dropped: pak-only content mods, script or LogicMods
    loaders the UE4SS installers already cover, and signature-bypass loaders (a bitfix
    folder or a known sig bypass file), which the universal sig bypass already covers.
@@ -176,6 +177,9 @@ UNITY_NOISE_EXTS = NOISE_EXTS - {".png", ".jpg", ".jpeg", ".bmp", ".tga"}
 UNITY_FINGERPRINT_EXTS = FINGERPRINT_EXTS + (".cfg",)
 UNITY_STOPWORDS = ACRONYM_STOPWORDS | {"IL2CPP", "BEPINEX", "MONO", "API", "NET", "CPP", "UNITY"}
 UNITY_STOCK_LOADER = re.compile(r"bepinex|beepinex|melonloader", re.IGNORECASE)
+# Off-site links to the stock UE4SS GitHub project, which the UE4-5 extensions install themselves.
+# Matched on the url, not the name, so a custom UE4SS build hosted elsewhere is still reported.
+UE_STOCK_LOADER_URL = re.compile(r"github\.com/UE4SS-RE/RE-UE4SS", re.IGNORECASE)
 EXTS_CONST = re.compile(r"const\s+([A-Z0-9_]+_EXTS)\s*=\s*\[([^\]]*)\]\s*;?")
 LOADER_PAGE_CONST = re.compile(r"const\s+(?:BEPINEX|MELON|CUSTOMLOADER)_PAGE_NO\s*=\s*(\d+)\s*;?")
 ANY_PAGE_CONST = re.compile(r"const\s+[A-Z0-9_]*PAGE_NO\s*=\s*(\d+)\s*;?")
@@ -611,11 +615,12 @@ class FrameworkProfile(NamedTuple):
     classify: object  # (candidate, own_files, dependent_files, ctx, src) -> decision
     fingerprint_exts: tuple
     external_stock: object = None  # compiled regex for off-site names to ignore
+    external_stock_url: object = None  # compiled regex for off-site urls to ignore
 
 
 PROFILES = (
     FrameworkProfile("ue4-5", ("games-ue4-5.txt",), "template-ue4-5", build_ext_context, classify_ue,
-                     FINGERPRINT_EXTS),
+                     FINGERPRINT_EXTS, external_stock_url=UE_STOCK_LOADER_URL),
     FrameworkProfile("unity", ("games-unity-melonloader-bepinex.txt",),
                      "template-unitymelonloaderbepinex-hybrid", build_unity_context, classify_unity,
                      UNITY_FINGERPRINT_EXTS, UNITY_STOCK_LOADER),
@@ -780,6 +785,8 @@ def audit_game(game_id, src, profile, reviewed, template, api_key, min_requirers
     stopwords = ctx.get("stopwords", ACRONYM_STOPWORDS)
     for external in externals:
         if profile.external_stock and profile.external_stock.search(external["name"]):
+            continue
+        if profile.external_stock_url and profile.external_stock_url.search(external.get("url") or ""):
             continue
         if reviewed_reason_for_mod(reviewed, game_id, family, external["name"], None):
             continue
