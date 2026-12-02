@@ -1,0 +1,191 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+const { SaveGameAdapter, createSaveScanCache } = require("../game-watchdogs2/save-game-adapter.js");
+const { WatchDogs2SaveAdapter } = require("../game-watchdogs2/save-games-core.js");
+
+async function makeFixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "wd2-save-regression-"));
+  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  return root;
+}
+
+async function writeSave(directory, name, contents) {
+  await fs.mkdir(directory, { recursive: true });
+  const file = path.join(directory, name);
+  await fs.writeFile(file, contents);
+  return file;
+}
+
+async function prepareRestore(t, occupiedFirst = true) {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const live = path.join(root, "live");
+  const backup = path.join(root, "backup");
+  const source = path.join(root, "source");
+  const liveFirst = path.join(live, "1.save");
+  if (occupiedFirst) await writeSave(live, "1.save", "old companion");
+  const liveSecond = await writeSave(live, "2.save", "old playable");
+  await writeSave(source, "1.save", "new companion");
+  await writeSave(source, "2.save", "new playable");
+  const plans = await adapter.planLiveRestore(await adapter.listSaves(source), live);
+  return { adapter, backup, live, liveFirst, liveSecond, plans };
+}
+
+test("a failed second replacement rolls back the first slot and keeps its recovery snapshot", async (t) => {
+  const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (source, target) => {
+    if (target === liveSecond) throw new Error("Injected second-slot failure");
+    await rename(source, target);
+  });
+
+  await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Injected second-slot failure/);
+  assert.equal(await fs.readFile(liveFirst, "utf8"), "old companion");
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "old playable");
+  const copies = await adapter.listProfileSaves(backup);
+  assert.deepEqual(copies.map(save => save.name), ["1.save", "2.save"]);
+  assert.equal(await fs.readFile(copies[0].path, "utf8"), "old companion");
+});
+
+test("rollback removes a slot created by the failed restore", async (t) => {
+  const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t, false);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (source, target) => {
+    if (target === liveSecond) throw new Error("Injected second-slot failure");
+    await rename(source, target);
+  });
+
+  await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Injected second-slot failure/);
+  await assert.rejects(fs.access(liveFirst), { code: "ENOENT" });
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "old playable");
+});
+
+test("rollback preserves intervening changes and reports where recovery copies are stored", async (t) => {
+  const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (source, target) => {
+    if (target === liveSecond) {
+      await fs.writeFile(liveFirst, "external write");
+      throw new Error("Injected second-slot failure");
+    }
+    await rename(source, target);
+  });
+
+  await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Rollback could not restore.*recovery backups/);
+  assert.equal(await fs.readFile(liveFirst, "utf8"), "external write");
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "old playable");
+  const copies = await adapter.listProfileSaves(backup);
+  assert.equal(await fs.readFile(copies.find(save => save.name === "1.save").path, "utf8"), "old companion");
+});
+
+test("a failed restore rolls back changes across live version folders", async (t) => {
+  const { adapter, backup, live, liveFirst, plans } = await prepareRestore(t);
+  const nextVersion = path.join(path.dirname(live), "next-version");
+  const nextSlot = await writeSave(nextVersion, "2.save", "another original");
+  const nextPlans = await adapter.planLiveRestore([plans[1].save], nextVersion);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (source, target) => {
+    if (target === nextSlot) throw new Error("Injected next-version failure");
+    await rename(source, target);
+  });
+
+  await assert.rejects(adapter.restoreLiveSaveBatch([
+    { plans, destination: live, backupDirectory: backup },
+    { plans: nextPlans, destination: nextVersion, backupDirectory: path.join(backup, "next-version") },
+  ]), /Injected next-version failure/);
+  assert.equal(await fs.readFile(liveFirst, "utf8"), "old companion");
+  assert.equal(await fs.readFile(path.join(live, "2.save"), "utf8"), "old playable");
+  assert.equal(await fs.readFile(nextSlot, "utf8"), "another original");
+});
+
+test("repeat backups keep original slot names in separate snapshots", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const source = path.join(root, "account", "2688");
+  const destination = path.join(root, "profile", "2688");
+  await writeSave(destination, "5.save", "legacy backup");
+  for (const contents of ["initial", "changed"]) {
+    await writeSave(source, "1.save", contents);
+    await writeSave(source, "2.save", contents);
+    await adapter.copyUniqueSaves(await adapter.listSaves(source), destination);
+  }
+  const copies = await adapter.listProfileSaves(destination);
+  const legacy = copies.find(save => save.name === "5.save");
+  assert.deepEqual(adapter.getLegacyRestoreTargets(legacy), ["2.save", "3.save", "4.save", "1.save"]);
+  const snapshots = copies.filter(save => save.snapshotId !== undefined);
+  assert.deepEqual(snapshots.map(save => save.name).sort(), ["1.save", "1.save", "2.save", "2.save"]);
+  const ids = new Set(snapshots.map(save => save.snapshotId));
+  assert.equal(ids.size, 2);
+  for (const id of ids) {
+    const slots = snapshots.filter(save => save.snapshotId === id);
+    const plan = await adapter.planLiveRestore(slots, source);
+    assert.deepEqual(plan.map(entry => entry.targetName), ["1.save", "2.save"]);
+  }
+  assert.equal((await adapter.copyUniqueSaves(await adapter.listSaves(source), destination)).duplicates, 2);
+});
+
+test("removal deletes complete companion-file and folder saves and preserves unrelated files", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new SaveGameAdapter();
+  const main = await writeSave(root, "slot.sav", "save");
+  const picture = await writeSave(root, "slot.png", "picture");
+  const slot = path.join(root, "slot-folder");
+  const state = await writeSave(slot, "state.bin", "state");
+  const metadata = await writeSave(slot, "metadata.bin", "metadata");
+  const unrelated = await writeSave(slot, "notes.txt", "keep");
+
+  await adapter.removeSaveUnit({ name: "slot.sav", path: main, root, members: ["slot.sav", "slot.png"] });
+  await adapter.removeSaveUnit({
+    name: "slot-folder",
+    path: slot,
+    root,
+    members: ["slot-folder/state.bin", "slot-folder/metadata.bin"],
+  });
+  for (const file of [main, picture, state, metadata]) await assert.rejects(fs.access(file), { code: "ENOENT" });
+  assert.equal(await fs.readFile(unrelated, "utf8"), "keep");
+});
+
+test("scan cache keeps the progress reader receiver and invalidates when inputs change", async () => {
+  const adapter = {
+    reads: 0,
+    readProgress() { return ++this.reads; },
+  };
+  const cache = createSaveScanCache(adapter);
+  const save = { size: 12, modified: new Date(5000) };
+  assert.equal(await cache.readProgress("test.save", save), 1);
+  assert.equal(await cache.readProgress("test.save", { ...save }), 1);
+  assert.equal(await cache.readProgress("test.save", { ...save, modified: new Date(6000) }), 2);
+
+  let scans = 0;
+  const scan = async () => ++scans;
+  const mod = {};
+  assert.equal(await cache.scanMod("test", mod, "staging", scan), 1);
+  assert.equal(await cache.scanMod("test", mod, "staging", scan), 1);
+  assert.equal(await cache.scanMod("test", {}, "staging", scan), 2);
+  assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 3);
+  cache.forgetRemovedMods({});
+  assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 4);
+  cache.clear();
+  assert.equal(await cache.readProgress("test.save", save), 3);
+  assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 5);
+});
+
+test("explicitly added version folders stay visible under an ignored parent account", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const accountRoot = path.join(root, "ubisoft");
+  const account = path.join(accountRoot, "player");
+  const version = path.join(account, "2688");
+  await writeSave(version, "2.save", "saved");
+  assert.deepEqual((await adapter.listManagedAccounts(root, accountRoot)).map(item => item.path), [account]);
+
+  await adapter.forgetManagedAccount(root, accountRoot, account);
+  await adapter.addManagedAccount(root, accountRoot, version);
+  const locations = await new WatchDogs2SaveAdapter().listManagedAccounts(root, accountRoot);
+  assert.deepEqual(locations.map(item => [item.path, item.direct]), [[version, true]]);
+});

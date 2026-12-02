@@ -89,18 +89,21 @@ The shared page calls these functions. Keep them game-specific and return the sa
 | `getProfileSavePath(userDataPath, profileId, versionId)` | Returns the destination directory for one Vortex profile and save variant. Validate profile ids before joining paths. |
 | `listSaves(folderPath)` | Returns logical saves with `{ name, path, root, members, size, modified }`. `members` contains the real file paths relative to `root`. |
 | `collectSaveFiles(rootPath)` | Recursively finds importable saves and returns complete logical saves. `versionId` identifies the save variant when the adapter can infer it. |
-| `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. The base class checks duplicates and calls `planSaveCopies` for game-specific filename allocation. |
+| `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. The base class checks duplicates and calls `planSaveCopies` for game-specific backup layout. |
 | `addManagedAccount(userDataPath, saveRoot, path)` | Validates and remembers a user-selected live save location. |
 | `forgetManagedAccount(userDataPath, saveRoot, path)` | Removes a remembered location without deleting save files. |
+| `listProfileSaves(folderPath)` | Lists logical saves in profile storage. The base class delegates to `listSaves`. Override for nested backup layouts. |
+| `removeSaveUnit(save)` | Removes the members of the logical save. The base class leaves unrelated files and folders in place. |
+| `planLiveRestore` and `restoreLiveSaves` | Optional pair for games with restricted live slots. An adapter may also provide `restoreLiveSaveBatch` to commit multiple destinations together. |
 | `readProgress(path, save)` | Optional. Reads and extracts structured progress for the table column. Return `undefined` when the format is unknown or unreadable. |
 
-The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific filename allocation. Watch Dogs 2 uses this override to allocate numbered files.
+The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific backup layout. Watch Dogs 2 stores original slot names in separate snapshots.
 
-The page passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Implement `copySaveUnit` and `removeSaveUnit` when adapting an existing adapter that does not inherit from the base class.
+The page passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Implement `copySaveUnit` for multipart exports.
 
 Export uses `<version>/<source-kind>-<selection-index>/<original filename>` inside the export folder. Archive that folder to re-import saves with the original filenames and companion files intact.
 
-Watch Dogs 2 plans live restores separately from backup numbering. The playable destinations are `2.save` through `4.save`. The companion file keeps `1.save`. Older backups with ambiguous filenames require a slot choice. The confirmation shows which files will be written, and any displaced file is backed up to the destination profile first.
+Watch Dogs 2 plans live restores separately from backup numbering. The playable destinations are `2.save` through `4.save`. The companion file keeps `1.save`. Older backups with ambiguous filenames require a slot choice. The confirmation shows which files will be written, and any displaced file is backed up to the destination profile first. A failed restore rolls back files already replaced if their contents still match what the restore wrote. Any external changes are preserved and reported. Existing flat backups are still listed.
 
 The page maps the three source groups to common actions: live saves can be backed up to a profile, profile saves can be copied to a live location, and mod-installed saves can be imported to a profile. If a game has different restore or source semantics, implement those operations in its adapter before reusing the table component.
 
@@ -130,5 +133,7 @@ Replace `readContent` for compressed, encrypted, database-backed, or multi-file 
 The Watch Dogs 2 adapter uses this pipeline to read the binary `.save` file and extract its embedded JSON records. Other games can return a chapter name, quest id, completion percentage, character level, or any concise value suitable for a table cell.
 
 ## Vortex page behavior
+
+The page reloads when the active profile, profile list, or installed mods change. Progress is cached by file path, size, and modification time. Installed mod scans are reused while their mod records and staging paths are unchanged. **Refresh** clears both caches and scans again.
 
 `registerSaveGamePage` registers a per-game main page with a unique id and visibility predicate. The shared page uses the Vortex React singleton, `Table`, the active Vortex profile, and `selectors.getModInstallPath` to find profile saves and mod-installed files. Do not add React to an extension archive; follow [VORTEX_REACT_PAGES.md](VORTEX_REACT_PAGES.md) for Vortex's runtime module resolution and `registerMainPage` options.

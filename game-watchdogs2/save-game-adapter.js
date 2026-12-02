@@ -113,6 +113,21 @@ class SaveGameAdapter {
     return result.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
+  listProfileSaves(folder) {
+    return this.listSaves(folder);
+  }
+
+  saveCopyKey(_save, hash) {
+    return hash;
+  }
+
+  async removeSaveUnit(save) {
+    const files = save.members?.length
+      ? save.members.map(member => resolveMember(save.root, member))
+      : [save.path];
+    for (const file of new Set(files)) await fs.unlink(file);
+  }
+
   planSaveCopies(items) {
     return items;
   }
@@ -140,19 +155,27 @@ class SaveGameAdapter {
     }
   }
 
+  async copyPlannedSaves(planned, destination) {
+    for (const save of planned) {
+      const folder = save.destinationFolder === undefined
+        ? destination : resolveMember(destination, save.destinationFolder);
+      await this.copySaveUnit(save, folder, save.destinationName);
+    }
+  }
+
   async copyUniqueSaves(imports, destination) {
-    const existing = await this.listSaves(destination);
+    const existing = await this.listProfileSaves(destination);
     const hashes = new Set();
-    for (const save of existing) hashes.add(await hashSave(save));
+    for (const save of existing) hashes.add(this.saveCopyKey(save, await hashSave(save)));
     const unique = [];
     for (const save of imports) {
-      const hash = await hashSave(save);
+      const hash = this.saveCopyKey(save, await hashSave(save));
       if (hashes.has(hash)) continue;
       hashes.add(hash);
       unique.push(save);
     }
     const planned = this.planSaveCopies(unique, existing.map(save => save.name));
-    for (const save of planned) await this.copySaveUnit(save, destination, save.destinationName);
+    await this.copyPlannedSaves(planned, destination);
     return { planned, duplicates: imports.length - unique.length };
   }
 }
@@ -190,4 +213,46 @@ async function exportSaveUnits(adapter, saves, destination) {
   }
 }
 
-module.exports = { SaveGameAdapter, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits };
+function createSaveScanCache(adapter) {
+  const progress = new Map();
+  const mods = new Map();
+  let generation = 0;
+
+  return {
+    async readProgress(filePath, save) {
+      if (typeof adapter.readProgress !== 'function') return undefined;
+      const modified = +save.modified;
+      if (!Number.isFinite(modified) || !Number.isFinite(save.size)) {
+        return adapter.readProgress(filePath, save);
+      }
+      const cached = progress.get(filePath);
+      if (cached?.modified === modified && cached.size === save.size) return cached.value;
+      const started = generation;
+      const value = await adapter.readProgress(filePath, save);
+      if (started === generation) progress.set(filePath, { modified, size: save.size, value });
+      if (progress.size > 2048) progress.delete(progress.keys().next().value);
+      return value;
+    },
+
+    async scanMod(id, mod, installPath, scan) {
+      const cached = mods.get(id);
+      if (cached?.mod === mod && cached.installPath === installPath) return cached.files;
+      const started = generation;
+      const files = await scan(installPath);
+      if (started === generation) mods.set(id, { mod, installPath, files });
+      return files;
+    },
+
+    forgetRemovedMods(installedMods) {
+      for (const id of mods.keys()) if (installedMods[id] === undefined) mods.delete(id);
+    },
+
+    clear() {
+      generation += 1;
+      progress.clear();
+      mods.clear();
+    },
+  };
+}
+
+module.exports = { SaveGameAdapter, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache };
