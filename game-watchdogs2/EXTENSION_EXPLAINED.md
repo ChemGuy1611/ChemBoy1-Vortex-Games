@@ -103,3 +103,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 - **Epic Games Store Support** — detects EGS version and uses the Epic launcher.
 - **Registry Lookup** — uses Windows registry for game detection or configuration paths.
 - **Version Detection** — detects game version (Steam/Xbox/GOG/Demo) and adjusts paths accordingly.
+
+## Save Games
+
+The Save Games page lists local Ubisoft Connect and Steam saves, Vortex profile backups, saves from installed mods, and manually added folders. Group the table by Source to display the full source in the group header with no repeated labels in its rows. The progress column shows data when the Watch Dogs 2 adapter can read it.

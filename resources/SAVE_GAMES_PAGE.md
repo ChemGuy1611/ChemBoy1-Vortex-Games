@@ -1,0 +1,130 @@
+# Reusable Save Games Pages
+
+This repository's Watch Dogs 2 page is the example for adding a save page to another game extension. The page uses Vortex's `registerMainPage`; it does not depend on a particular engine. Each game supplies its own save-location adapter and progress reader because save paths and file formats belong to the game.
+
+The repository's `template-basic`, Unity, Unreal, Godot, and Snowdrop extensions configure how mods are found and deployed. The save page follows the per-game page registration pattern used by Abiotic Factor's UE4SS and LogicMods pages: a unique page id, `group: 'per-game'`, an active-game visibility predicate, and injected context. Keep that Vortex page wiring separate from each engine's mod-installation setup.
+
+## Files and responsibilities
+
+| File | Responsibility |
+| --- | --- |
+| `save-game-manager.js` | Shared page registration, table, common source/profile/mod rows, selection actions, and progress column. |
+| `save-game-adapter.js` | Base `SaveGameAdapter` class for discovering, hashing and copying logical saves. |
+| `save-progress-reader.js` | Shared file-content-to-progress pipeline. Accepts a reader and a format-specific extractor. |
+| `save-games-core.js` | Watch Dogs 2 adapter: Ubisoft save roots, numbered `.save` slots, profile paths, and the Watch Dogs 2 save parser. |
+| `save-game-config.js` | Watch Dogs 2 page title, game id, save variants, labels, file extensions, description, and adapter binding. |
+
+For another game, package the shared page, base adapter and progress-reader modules with the extension. Define a child class of `SaveGameAdapter`, then pass an instance as `config.adapter`. Keep filesystem paths, version folder names, slot collision rules, compression/decryption, and save-format parsing in the adapter. Do not add engine checks to the shared page.
+
+## Add the page to a game extension
+
+1. Add `save-game-manager.js` and `save-progress-reader.js` to the game extension folder.
+2. Implement the adapter functions listed below for the game's live save locations and Vortex profile directories.
+3. Create a config with the game's id, display name, save variants, and adapter.
+4. Register the page from the extension's `main(context)` after the game is registered:
+
+```js
+const { registerSaveGamePage } = require('./save-game-manager.js');
+const saveGameConfig = require('./save-game-config.js');
+
+function main(context) {
+  registerGame(context);
+  registerSaveGamePage(context, saveGameConfig);
+  return true;
+}
+```
+
+`gameId` must match the id passed to `context.registerGame`. The page uses it to filter Vortex profiles and mods and to show the page only for that game. `pageId` must be unique within the Vortex installation.
+
+## Page configuration
+
+`save-game-config.js` keeps per-game values out of the shared component:
+
+```js
+module.exports = {
+  gameId: 'examplegame',
+  gameName: 'Example Game',
+  pageId: 'examplegame-savegames',
+  menuTitle: 'Save games',
+  pageTitle: 'Saves',
+  description: 'Shows local saves, profile backups, and saves installed by mods.',
+  icon: 'savegame',
+  priority: 50,
+  defaultVersionId: 'standard',
+  saveExtension: '.sav',
+  importExtensions: ['sav', 'zip'],
+  importTempFolder: 'examplegame-save-import',
+  liveSourceName: 'Local saves',
+  addLocationTitle: 'Add a folder containing Example Game saves',
+  noLocationsMessage: 'No save locations were found. Add a folder containing save files.',
+  versions: [
+    { id: 'standard', folder: '', label: 'Standard edition' },
+    { id: 'remaster', folder: 'Remaster', label: 'Remastered edition' },
+  ],
+  adapter: {
+    getSaveRoot,
+    listManagedAccounts,
+    getProfileSavePath,
+    listSaves,
+    collectSaveFiles,
+    copyUniqueSaves,
+    addManagedAccount,
+    forgetManagedAccount,
+    readProgress,
+  },
+  formatProgress,
+};
+```
+
+Each `versions` entry describes one save variant. Its `id` is carried on table rows and passed to `getProfileSavePath`; `folder` is the subfolder inside a multi-version live location. Use `folder: ''` when that version stores saves directly in the location. A single-version game can provide one entry.
+
+## Adapter contract
+
+The shared page calls these functions. Keep them game-specific and return the same small data shapes:
+
+| Function | Contract |
+| --- | --- |
+| `getSaveRoot()` | Returns the default directory to scan or open. |
+| `listManagedAccounts(userDataPath, saveRoot)` | Returns live save locations as `{ path, label, direct }`. `direct` means the location itself contains save files; otherwise the page appends each configured version folder. Persist custom/ignored paths under `userDataPath`. |
+| `getProfileSavePath(userDataPath, profileId, versionId)` | Returns the destination directory for one Vortex profile and save variant. Validate profile ids before joining paths. |
+| `listSaves(folderPath)` | Returns files in one save directory as `{ name, size, modified }`. |
+| `collectSaveFiles(rootPath)` | Recursively finds importable saves and returns `{ path, name, gameId }` entries. Set `gameId` to the matching configured version id when the path or file identifies it. |
+| `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. Slot allocation and duplicate detection belong here because games use different naming rules. |
+| `addManagedAccount(userDataPath, saveRoot, path)` | Validates and remembers a user-selected live save location. |
+| `forgetManagedAccount(userDataPath, saveRoot, path)` | Removes a remembered location without deleting save files. |
+| `readProgress(path, save)` | Optional. Reads and extracts structured progress for the table column. Return `undefined` when the format is unknown or unreadable. |
+
+The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific filename allocation. Watch Dogs 2 uses this override to allocate numbered files.
+
+The base class can scan and copy all three shapes. The current page still uses file-specific actions for export and deletion, so a game with folder saves should wait for those actions to support complete save units before enabling the page.
+
+The page maps the three source groups to common actions: live saves can be backed up to a profile, profile saves can be copied to a live location, and mod-installed saves can be imported to a profile. If a game has different restore or source semantics, implement those operations in its adapter before reusing the table component.
+
+## Reading progress from save content
+
+The shared reader separates file access from format parsing. `createSaveProgressReader` takes an optional `readContent(path, save)` function and a required `extractProgress(content, path, save)` function:
+
+```js
+const { createSaveProgressReader } = require('./save-progress-reader.js');
+
+const readProgress = createSaveProgressReader({
+  readContent: filePath => fs.promises.readFile(filePath),
+  extractProgress: content => {
+    const parsed = JSON.parse(content.toString('utf8'));
+    return { chapter: parsed.chapter, playTime: parsed.playTime };
+  },
+});
+
+function formatProgress(progress) {
+  if (!progress) return '—';
+  return `Chapter ${progress.chapter} · ${progress.playTime}`;
+}
+```
+
+Replace `readContent` for compressed, encrypted, database-backed, or multi-file saves. The extractor returns data for one game's format; `formatProgress(progress, t)` turns that data into the localized string shown in the Progress column. The shared page does not parse save bytes or assume Unity, Unreal, Disrupt, or another engine.
+
+The Watch Dogs 2 adapter uses this pipeline to read the binary `.save` file and extract its embedded JSON records. Other games can return a chapter name, quest id, completion percentage, character level, or any concise value suitable for a table cell.
+
+## Vortex page behavior
+
+`registerSaveGamePage` registers a per-game main page with a unique id and visibility predicate. The shared page uses the Vortex React singleton, `Table`, the active Vortex profile, and `selectors.getModInstallPath` to find profile saves and mod-installed files. Do not add React to an extension archive; follow [VORTEX_REACT_PAGES.md](VORTEX_REACT_PAGES.md) for Vortex's runtime module resolution and `registerMainPage` options.
