@@ -2,8 +2,8 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.3.5
-Date: 2026-11-24
+Version: 1.4.0
+Date: 2026-12-02
 Notes:
 -
 ///////////////////////////////////////////*/
@@ -48,6 +48,7 @@ const rootInstaller = true; //enable root installer. Set false if you need to av
 const fallbackInstaller = true; //enable fallback installer. Set false if you need to avoid installer collisions
 const hasUserIdFolder = true; //true if there is a folder in the Save path that is a user ID that must be read (i.e. Steam ID)
 const rdr2modsBrowser = true; //true to add a sidebar page for browsing and installing mods from rdr2mods.com
+const asiConfigPage = true; //true to add a sidebar page listing the .ini config files of installed ASI mods
 const debug = false; //toggle for debug mode
 
 //info for modtypes, installers, tools, and actions
@@ -214,6 +215,22 @@ const DOTNET_RUNTIME_REQUIREMENT = {
   findMod: (api) => findModByFile(api, ASIPLUGIN_ID, DOTNET_RUNTIME_ASI),
   resolveVersion: (api) => resolveVersionByModVersion(api, DOTNET_RUNTIME_REQUIREMENT),
 };
+
+//ASI Configs page - lists the config files of ASI mods, with a button to open each one
+const ASICONFIG_PAGE_ID = `${GAME_ID}-asiconfigs`;
+const ASICONFIG_PAGE_NAME = "ASI Configs";
+const ASICONFIG_EXTS = [".ini"];
+const ASICONFIG_CARD_WIDTH = 340; //Minimum width of a mod's card - sets how many columns fit
+//folders where a config file created later is not an ASI mod's own: shared by many mods, or the LML Mod Manager app's
+const ASICONFIG_SKIP_FOLDERS = [
+  MOD_PATH,
+  DATA_FOLDER,
+  DOTNET_PATH,
+  "reshade-shaders",
+  MODMANAGER_FOLDER.toLowerCase(),
+];
+const ASICONFIG_ICON =
+  "M6 2C4.89 2 4 2.9 4 4V20C4 21.11 4.89 22 6 22H12V20H6V4H13V9H18V12H20V8L14 2M18 14C17.87 14 17.76 14.09 17.74 14.21L17.55 15.53C17.25 15.66 16.96 15.82 16.7 16L15.46 15.5C15.35 15.5 15.22 15.5 15.15 15.63L14.15 17.36C14.09 17.47 14.11 17.6 14.21 17.68L15.27 18.5C15.25 18.67 15.24 18.83 15.24 19C15.24 19.17 15.25 19.33 15.27 19.5L14.21 20.32C14.12 20.4 14.09 20.53 14.15 20.64L15.15 22.37C15.21 22.5 15.34 22.5 15.46 22.5L16.7 22C16.96 22.18 17.24 22.35 17.55 22.47L17.74 23.79C17.76 23.91 17.86 24 18 24H20C20.11 24 20.22 23.91 20.24 23.79L20.43 22.47C20.73 22.34 21 22.18 21.27 22L22.5 22.5C22.63 22.5 22.76 22.5 22.83 22.37L23.83 20.64C23.89 20.53 23.86 20.4 23.77 20.32L22.7 19.5C22.72 19.33 22.74 19.17 22.74 19C22.74 18.83 22.73 18.67 22.7 18.5L23.76 17.68C23.85 17.6 23.88 17.47 23.82 17.36L22.82 15.63C22.76 15.5 22.63 15.5 22.5 15.5L21.27 16C21 15.82 20.73 15.65 20.42 15.53L20.23 14.21C20.22 14.09 20.11 14 20 14M19 17.5C19.83 17.5 20.5 18.17 20.5 19C20.5 19.83 19.83 20.5 19 20.5C18.16 20.5 17.5 19.83 17.5 19C17.5 18.17 18.17 17.5 19 17.5Z"; //mdi-file-cog-outline
 
 //mod types of the official Nexus Mods "Red Dead Redemption 2 Support" extension - kept registered so mods installed with it still deploy and purge where they did
 const LEGACY_ASI_ID = `${GAME_ID}asi`;
@@ -898,7 +915,8 @@ function lmlPatchRoots(files, lmlFolders) {
     const target = targets.find(({ names }) =>
       folderFiles.every((file) => names.has(path.basename(file).toLowerCase())),
     );
-    if (target !== undefined) patches.push({ root: folder, patchOf: target.folder, names: target.names });
+    if (target !== undefined)
+      patches.push({ root: folder, patchOf: target.folder, names: target.names });
   });
   return patches;
 }
@@ -2330,7 +2348,9 @@ function getLmlModName(mod, info) {
     mod.attributes?.name ??
     info.name;
   name = name.replace(/(\.zip|\.rar|\.7z)$/gi, "");
-  return name.toLowerCase() === info.folder.toLowerCase() ? info.folder : `${name} (${info.folder})`;
+  return name.toLowerCase() === info.folder.toLowerCase()
+    ? info.folder
+    : `${name} (${info.folder})`;
 }
 
 async function deserializeLoadOrder(context) {
@@ -2545,6 +2565,138 @@ async function releaseLoadOrderUpdateGuard(api, profileId) {
   }
 }
 
+// ASI CONFIG FUNCTIONS ///////////////////////////////////////////////////////
+
+//Files Vortex deployed to the game folder, grouped by the staging folder of the mod they came from
+async function deployedGameFolderFiles(api, gameDir) {
+  const modPaths = util.getGame(GAME_ID)?.getModPaths?.(gameDir) ?? {};
+  const isGameDir = (folder) =>
+    typeof folder === "string" &&
+    path.resolve(gameDir, folder).toLowerCase() === path.resolve(gameDir).toLowerCase();
+  const types = Object.keys(modPaths).filter((type) => isGameDir(modPaths[type]));
+  const manifests = await Promise.all(types.map((type) => util.getManifest(api, type, GAME_ID)));
+  const bySource = new Map();
+  manifests.forEach((manifest) =>
+    (manifest?.files ?? []).forEach((file) => {
+      if (!bySource.has(file.source)) bySource.set(file.source, []);
+      bySource.get(file.source).push(path.normalize(file.relPath));
+    }),
+  );
+  return bySource;
+}
+
+//Config files of ASI mods in the game folder, one group per mod: {id, name, modId, pictureUrl, files}
+//A mod is an ASI mod when it deployed an .asi outside "lml", or has the ASI Plugin type (add-ons for an ASI mod take its type).
+async function findAsiConfigs(api) {
+  const gameDir = getDiscoveryPath(api);
+  if (!gameDir) return [];
+  const listings = new Map(); //folder (lower case) -> its files, so each folder is read once per scan
+  const filesIn = async (folder) => {
+    const key = folder.toLowerCase();
+    if (!listings.has(key)) {
+      let names = [];
+      try {
+        const entries = await fsp.readdir(path.join(gameDir, folder), { withFileTypes: true });
+        names = entries.filter((entry) => !entry.isDirectory()).map((entry) => entry.name);
+      } catch {
+        //folder missing or unreadable - nothing to list
+      }
+      listings.set(
+        key,
+        names.map((name) => path.join(folder, name)),
+      );
+    }
+    return listings.get(key);
+  };
+  const configsIn = async (folder) =>
+    (await filesIn(folder)).filter((file) => hasExt(file, ASICONFIG_EXTS));
+  const baseName = (file) => path.basename(file, path.extname(file)).toLowerCase();
+  const topFolder = (file) => file.split(path.sep)[0].toLowerCase();
+  const isLoadedAsi = (file) => hasExt(file, ASIPLUGIN_EXTS) && topFolder(file) !== MOD_PATH;
+
+  const bySource = await deployedGameFolderFiles(api, gameDir);
+  const deployed = new Set([...bySource.values()].flat().map((file) => file.toLowerCase()));
+  const mods = Object.values(api.getState()?.persistent?.mods?.[GAME_ID] ?? {});
+  const asiMods = mods
+    .map((mod) => {
+      const files = bySource.get(mod.installationPath) ?? [];
+      return { mod, files, asis: files.filter(isLoadedAsi) };
+    })
+    .filter(
+      ({ mod, files, asis }) =>
+        files.length > 0 && (asis.length > 0 || [ASIPLUGIN_ID, LEGACY_ASI_ID].includes(mod.type)),
+    )
+    //the mod itself before its add-ons, so a config file created in a folder they share is listed under the mod
+    .sort((a, b) => Number(b.asis.length > 0) - Number(a.asis.length > 0));
+
+  const groups = [];
+  const listed = new Set();
+  for (const { mod, files, asis } of asiMods) {
+    const configs = [];
+    const add = (file) => {
+      if (listed.has(file.toLowerCase())) return;
+      listed.add(file.toLowerCase());
+      configs.push(file);
+    };
+    //config files the mod deployed
+    for (const file of files.filter((entry) => hasExt(entry, ASICONFIG_EXTS))) {
+      const onDisk = await configsIn(path.dirname(file));
+      if (onDisk.some((entry) => entry.toLowerCase() === file.toLowerCase())) add(file);
+    }
+    //config files the mod created when the game ran: in a folder of its own, or beside its .asi with the same name
+    const isCreated = (file) => !deployed.has(file.toLowerCase());
+    const folders = new Map(
+      files
+        .filter(
+          (file) => path.dirname(file) !== "." && !ASICONFIG_SKIP_FOLDERS.includes(topFolder(file)),
+        )
+        .map((file) => [path.dirname(file).toLowerCase(), path.dirname(file)]),
+    );
+    for (const folder of folders.values()) {
+      (await configsIn(folder)).filter(isCreated).forEach(add);
+    }
+    for (const asi of asis) {
+      (await configsIn(path.dirname(asi)))
+        .filter((file) => isCreated(file) && baseName(file) === baseName(asi))
+        .forEach(add);
+    }
+    if (configs.length > 0) {
+      groups.push({
+        id: mod.id,
+        name: util.renderModName(mod),
+        modId: mod.id,
+        pictureUrl: mod.attributes?.pictureUrl,
+        files: configs.sort((a, b) => a.localeCompare(b)),
+      });
+    }
+  }
+
+  //ASI plugins copied into the game folder by hand
+  const unmanaged = [];
+  for (const asi of (await filesIn(".")).filter((file) => hasExt(file, ASIPLUGIN_EXTS))) {
+    if (deployed.has(asi.toLowerCase())) continue;
+    const candidates = [
+      ...(await configsIn(".")).filter((file) => baseName(file) === baseName(asi)),
+      ...(await configsIn(path.basename(asi, path.extname(asi)))),
+    ];
+    const configs = candidates.filter(
+      (file) => !deployed.has(file.toLowerCase()) && !listed.has(file.toLowerCase()),
+    );
+    configs.forEach((file) => listed.add(file.toLowerCase()));
+    if (configs.length > 0) unmanaged.push({ id: asi, name: asi, files: configs });
+  }
+
+  const byName = (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  return [...groups.sort(byName), ...unmanaged.sort(byName)];
+}
+
+//Lets deploy and purge tell an open ASI Configs page to list the files again
+const _asiConfigListeners = new Set();
+function notifyAsiConfigs(api, profileId) {
+  if (selectors.profileById(api.getState(), profileId)?.gameId !== GAME_ID) return;
+  _asiConfigListeners.forEach((listener) => listener());
+}
+
 //Setup function
 async function setup(discovery, api, gameSpec) {
   // SYNCHRONOUS CODE ////////////////////////////////////
@@ -2726,6 +2878,18 @@ function applyGame(context, gameSpec) {
         return gameId === GAME_ID;
       },
     );
+  }
+
+  //register the ASI Configs page
+  if (asiConfigPage) {
+    context.registerMainPage("settings", ASICONFIG_PAGE_NAME, AsiConfigPage, {
+      id: ASICONFIG_PAGE_ID,
+      priority: 35,
+      group: "per-game",
+      mdi: ASICONFIG_ICON,
+      visible: () => selectors.activeGameId(context.api.getState()) === GAME_ID,
+      props: () => ({ api: context.api }),
+    });
   }
 
   //register actions
@@ -3653,6 +3817,238 @@ function FbloContextMenu({
   );
 }
 
+// ASI CONFIG REACT COMPONENTS ////////////////////////////////////////////////
+
+//Page listing the config files of ASI mods, grouped by mod
+function AsiConfigPage({ api }) {
+  const { useSelector } = require("react-redux");
+  const { Button, FormControl } = require("react-bootstrap");
+  const { MainPage, Spinner } = require("vortex-api");
+
+  //a visited page stays mounted, so list the files each time it is shown rather than once
+  const isShown = useSelector(
+    (state) =>
+      state?.session?.base?.mainPage === ASICONFIG_PAGE_ID &&
+      selectors.activeGameId(state) === GAME_ID,
+  );
+  const [groups, setGroups] = React.useState(undefined); //undefined until the first scan is done
+  const [filterText, setFilterText] = React.useState("");
+  const lastScan = React.useRef(0);
+
+  const refresh = React.useCallback(async () => {
+    lastScan.current += 1;
+    const scan = lastScan.current;
+    let found = [];
+    try {
+      found = await findAsiConfigs(api);
+    } catch (err) {
+      log("warn", `[${GAME_ID}] Could not list ASI config files: ${err}`);
+      api.showErrorNotification("Failed to list ASI config files", err, { allowReport: false });
+    }
+    if (scan === lastScan.current) setGroups(found); //a newer scan replaces this one
+  }, [api]);
+
+  React.useEffect(() => {
+    if (!isShown) return undefined;
+    refresh();
+    _asiConfigListeners.add(refresh);
+    return () => {
+      _asiConfigListeners.delete(refresh);
+    };
+  }, [isShown, refresh]);
+
+  const openConfig = React.useCallback(
+    async (file) => {
+      const gameDir = getDiscoveryPath(api);
+      if (!gameDir || !(await statCheckAsync(gameDir, file))) {
+        api.sendNotification({
+          id: `${ASICONFIG_PAGE_ID}-missing`,
+          type: "warning",
+          message: `"${file}" is no longer in the game folder.`,
+          displayMS: 5000,
+        });
+        refresh();
+        return;
+      }
+      try {
+        window.api.shell.openFile(path.join(gameDir, file));
+      } catch (err) {
+        api.showErrorNotification("Failed to open the file or folder", err, {
+          allowReport: false,
+        });
+      }
+    },
+    [api, refresh],
+  );
+
+  //a match on the mod name keeps all its files, otherwise only the matching files stay
+  const filter = filterText.toLowerCase();
+  const shownGroups = (groups ?? [])
+    .map((group) =>
+      group.name.toLowerCase().includes(filter)
+        ? group
+        : { ...group, files: group.files.filter((file) => file.toLowerCase().includes(filter)) },
+    )
+    .filter((group) => group.files.length > 0);
+  const countFiles = (list) => list.reduce((sum, group) => sum + group.files.length, 0);
+  const total = countFiles(groups ?? []);
+
+  let content;
+  if (groups === undefined) {
+    content = React.createElement(Spinner);
+  } else if (shownGroups.length === 0) {
+    content = React.createElement(
+      "p",
+      { style: { padding: 12, fontWeight: "bold", color: "yellow" } },
+      groups.length === 0
+        ? "No ASI mod config files found. Deploy your mods first. Some mods only create their config file once the game has run."
+        : "No config files match the filter.",
+    );
+  } else {
+    content = React.createElement(
+      "div",
+      {
+        style: {
+          display: "grid",
+          gridTemplateColumns: `repeat(auto-fill, minmax(min(${ASICONFIG_CARD_WIDTH}px, 100%), 1fr))`, //as many columns as fit the window
+          gap: 8,
+        },
+      },
+      shownGroups.map((group) =>
+        React.createElement(AsiConfigGroup, { key: group.id, group, onOpen: openConfig }),
+      ),
+    );
+  }
+
+  return React.createElement(
+    MainPage,
+    null,
+    React.createElement(
+      MainPage.Header,
+      null,
+      React.createElement(
+        "div",
+        { style: { display: "flex", alignItems: "center", width: "100%", gap: 8 } },
+        React.createElement(FormControl, {
+          type: "search",
+          placeholder: "Filter mods and files...",
+          style: { flex: 1 },
+          value: filterText,
+          onChange: (evt) => setFilterText(evt.target.value),
+        }),
+        React.createElement(
+          "span",
+          { style: { color: "#7ec8e3", whiteSpace: "nowrap" } },
+          filter ? `${countFiles(shownGroups)} / ${total} files` : `${total} files`,
+        ),
+        React.createElement(Button, { onClick: () => refresh() }, "Refresh"),
+      ),
+    ),
+    React.createElement(
+      MainPage.Body,
+      null,
+      React.createElement(
+        "div",
+        { style: { display: "flex", flexDirection: "column", height: "100%" } },
+        React.createElement(
+          "div",
+          { style: { flex: 1, minHeight: 0, overflowY: "auto", padding: 8 } },
+          content,
+        ),
+        React.createElement(
+          "div",
+          { style: { flexShrink: 0, padding: 12 } },
+          React.createElement(
+            "p",
+            null,
+            "Open shows the file in the app Windows uses for its file type. Edits apply the next time you start the game, unless the mod can reload its settings while playing.",
+          ),
+          React.createElement(
+            "p",
+            null,
+            "Edits are kept when you deploy or purge. Updating or reinstalling a mod puts its original config file back. If Vortex reports that a config file was changed outside of it, choose to keep the newer file.",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+//One mod's card on the ASI Configs page: its picture and name, then each config file with its Open button below
+function AsiConfigGroup({ group, onOpen }) {
+  const { Button } = require("react-bootstrap");
+  const { Icon } = require("vortex-api");
+  const thumbStyle = { width: LO_IMAGE_WIDTH, height: LO_IMAGE_HEIGHT, flexShrink: 0 };
+  let thumb = React.createElement("div", { style: thumbStyle });
+  if (group.modId === undefined) {
+    thumb = React.createElement(
+      "div",
+      {
+        title: "Not managed by Vortex",
+        style: {
+          ...thumbStyle,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 2,
+          textAlign: "center",
+          borderRadius: 2,
+          border: "1px solid #e2c04c",
+          background: "rgba(226,192,76,0.12)",
+          color: "#e2c04c",
+          fontSize: 9,
+          lineHeight: 1.1,
+          padding: 2,
+        },
+      },
+      React.createElement(Icon, { name: "feedback-warning", style: { color: "#e2c04c" } }),
+      React.createElement("span", null, "Not managed by Vortex"),
+    );
+  } else if (group.pictureUrl) {
+    thumb = React.createElement("img", {
+      src: group.pictureUrl,
+      draggable: false,
+      style: { ...thumbStyle, objectFit: "cover", borderRadius: 2 },
+    });
+  }
+  return React.createElement(
+    "div",
+    {
+      style: {
+        display: "flex",
+        gap: 12,
+        padding: 8,
+        border: "1px solid rgba(255,255,255,0.1)",
+        borderRadius: 4,
+      },
+    },
+    thumb,
+    React.createElement(
+      "div",
+      { style: { flex: 1, minWidth: 0 } },
+      React.createElement("strong", { style: { wordBreak: "break-word" } }, group.name),
+      group.files.map((file) =>
+        React.createElement(
+          "div",
+          { key: file, style: { marginTop: 4 } },
+          React.createElement("div", { style: { wordBreak: "break-all" } }, file),
+          React.createElement(
+            Button,
+            {
+              bsSize: "small",
+              style: { marginTop: 4 },
+              title: `Open ${file}`,
+              onClick: () => onOpen(file),
+            },
+            "Open",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 //main function
 function main(context) {
   applyGame(context, spec);
@@ -3679,7 +4075,9 @@ function main(context) {
         log("warn", `Failed to check for ${VISUALREDEMPTION_NAME} update: ${err}`),
       );
     });
+    api.onAsync("did-purge", async (profileId) => notifyAsiConfigs(api, profileId));
     api.onAsync("did-deploy", async (profileId) => {
+      notifyAsiConfigs(api, profileId);
       const LAST_ACTIVE_PROFILE = selectors.lastActiveProfileForGame(api.getState(), GAME_ID);
       if (profileId !== LAST_ACTIVE_PROFILE) return;
       await releaseLoadOrderUpdateGuard(api, profileId);

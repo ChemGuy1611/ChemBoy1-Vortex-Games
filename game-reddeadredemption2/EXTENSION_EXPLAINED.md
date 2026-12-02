@@ -32,6 +32,7 @@
 | `fallbackInstaller` | `true` | enable fallback installer. Set false if you need to avoid installer collisions |
 | `hasUserIdFolder` | `true` | true if there is a folder in the Save path that is a user ID that must be read (i.e. Steam ID) |
 | `rdr2modsBrowser` | `true` | true to add a sidebar page for browsing and installing mods from rdr2mods.com |
+| `asiConfigPage` | `true` | true to add a sidebar page listing the .ini config files of installed ASI mods |
 | `debug` | `false` | toggle for debug mode |
 | `mod_update_all_profile` | `false` | for mod update to keep them in the load order and not uncheck them |
 
@@ -94,6 +95,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 ## Special Features
 
 - **Deploy Hook** (`did-deploy`) — runs custom logic (e.g., notifications, metadata patching) every time mods are deployed.
+- **Purge Hook** (`did-purge`) — runs custom logic when mods are purged.
 - **FOMOD Awareness** — installers check for and skip `fomod/ModuleConfig.xml` to avoid conflicts with the built-in FOMOD installer.
 - **Epic Games Store Support** — detects EGS version and uses the Epic launcher.
 - **Registry Lookup** — uses Windows registry for game detection or configuration paths.

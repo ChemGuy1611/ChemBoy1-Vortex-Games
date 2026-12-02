@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.0] - 2026-12-02
+
+- Added an "ASI Configs" page that lists the .ini config files of your ASI mods, with a button to open each file in your text editor.
+
 ## [1.3.5] - 2026-11-24
 
 - Fixed: mods with plain .dll files (not .NET scripts) packed inside an extra folder now install those files straight into the game folder instead of inside that extra folder.

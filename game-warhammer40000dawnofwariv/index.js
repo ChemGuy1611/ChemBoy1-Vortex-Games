@@ -54,7 +54,7 @@ const DISCOVERY_IDS_ACTIVE = [STEAMAPP_ID, STEAMAPP_ID_DEMO]; // UPDATE THIS WIT
 const GAME_NAME = "Warhammer 40,000: Dawn of War IV";
 const GAME_NAME_SHORT = "Warhammer 40,000";
 const GAME_STRING = "DawnOfWar4"; // string for exe and data folder (seem to always match)
-const GAME_STRING_ALT = GAME_STRING; //CHANGE THIS IF IT DOESN'T MATCH
+const GAME_STRING_ALT = GAME_STRING; //!CHANGE THIS IF IT DOESN'T MATCH
 const GAME_FOLDER = "DawnOfWar4"; //top-level folder in the install that holds the exe, data folder and mod loaders
 const EXEC = path.join(GAME_FOLDER, `${GAME_STRING}.exe`);
 const EXEC_EGS = EXEC;
@@ -92,11 +92,11 @@ let DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_DEFAULT);
 const ALT_VERSION = "alt"; //Epic/GOG/demo exe - the Xbox build sets GAME_VERSION to "xbox" itself
 const DATA_FOLDER_ALT = `${GAME_STRING_ALT}_Data`; //don't always match
 const ROOT_FOLDERS = [DATA_FOLDER_DEFAULT, DATA_FOLDER_ALT];
-const VERSION_FILE = path.join("Version.info"); // LIKELY to change - usually .txt or .info file, i.e. Version.info. app.info typically does NOT contain version number
-let VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
-const hasVersionFile = false; //set to true if there is a Version.info file that contains the game version number
-const VER_IDX = 3; //index of the version number in the Version.info file
-const VER_SPLIT = " "; //split character for the Version.info file - typically a space
+const VERSION_FILE = "version.txt"; //!In literal root, NOT in DawnofWar4 subfolder
+const VERSION_FILE_PATH = VERSION_FILE;
+const hasVersionFile = true; //set to true if there is a version file that contains the game version number
+const VER_IDX = 3; //index of the version number in the version.txt file
+const VER_SPLIT = " "; //split character for the version.txt file - typically a space
 
 const DATA_LOCATION = DOCUMENTS; //DOCUMENTS or LOCALAPPDATA
 const DEV_REGSTRING = ""; //developer name
@@ -916,7 +916,6 @@ function getExecutable(discoveryPath) {
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
     }
-    VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
     SAVE_PATH = SAVE_PATH_XBOX;
     return EXEC_XBOX;
   }
@@ -928,7 +927,6 @@ function getExecutable(discoveryPath) {
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
     }
-    VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
     return EXEC_ALT;
   }
   return EXEC;
@@ -943,7 +941,6 @@ async function setGameVersion(gamePath) {
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
     }
-    VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
     SAVE_PATH = SAVE_PATH_XBOX;
     return GAME_VERSION;
   }
@@ -955,7 +952,6 @@ async function setGameVersion(gamePath) {
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
     }
-    VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
     return GAME_VERSION;
   } else {
     GAME_VERSION = "default";
