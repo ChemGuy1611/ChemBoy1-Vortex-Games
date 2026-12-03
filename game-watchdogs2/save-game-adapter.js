@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const { constants, createReadStream } = require('node:fs');
 const path = require('node:path');
+const { resolveMember, saveSize } = require('./save-file-transaction.js');
 const crypto = require('node:crypto');
 const { saveManifestEntry, writeSaveManifest } = require('./save-game-manifest.js');
 
@@ -25,14 +26,38 @@ const { saveManifestEntry, writeSaveManifest } = require('./save-game-manifest.j
  * @property {string} path
  * @property {string} label
  * @property {boolean} [direct] Whether path itself contains the saves.
+ * @property {string} [versionId] Explicit variant for a direct path.
  */
 
-function resolveMember(root, relative) {
-  const parts = relative.split(/[\\/]/);
-  if (parts.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
-    throw new Error(`Invalid save member path: ${relative}`);
-  }
-  return path.join(root, ...parts);
+/**
+ * @typedef {object} SaveAdapter
+ * @property {() => string} getSaveRoot
+ * @property {(userData: string, root: string) => Promise<SaveLocation[]>} listManagedAccounts
+ * @property {(userData: string, profileId: string, versionId: string) => string} getProfileSavePath
+ * @property {(folder: string) => Promise<SaveUnit[]>} listSaves
+ * @property {(folder: string, observe?: Function) => Promise<SaveUnit[]>} collectSaveFiles
+ * @property {(folder: string) => Promise<SaveUnit[]>} listProfileSaves
+ * @property {(saves: SaveUnit[], destination: string) => Promise<{planned: SaveUnit[], duplicates: number}>} copyUniqueSaves
+ * @property {(save: SaveUnit) => Promise<void>} removeSaveUnit
+ * @property {(userData: string, root: string, folder: string, versionId?: string) => Promise<SaveLocation>} addManagedAccount
+ * @property {(userData: string, root: string, folder: string) => Promise<void>} forgetManagedAccount
+ * @property {(folder: string) => Promise<SaveLocation>} [inspectSaveLocation]
+ * @property {(file: string, save: SaveUnit) => Promise<object | undefined>} [readProgress]
+ * @property {(save: SaveUnit, destination: string) => Promise<void>} [copySaveUnit]
+ * @property {Function} [planLiveRestore]
+ * @property {Function} [restoreLiveSaves]
+ * @property {Function} [restoreLiveSaveBatch]
+ * @property {Function} [getLegacyRestorePrompt]
+ */
+
+const REQUIRED_ADAPTER_METHODS = [
+  'getSaveRoot', 'listManagedAccounts', 'getProfileSavePath', 'listSaves', 'collectSaveFiles',
+  'listProfileSaves', 'copyUniqueSaves', 'removeSaveUnit', 'addManagedAccount', 'forgetManagedAccount',
+];
+
+function isSaveGameAdapter(adapter) {
+  return adapter !== null && typeof adapter === 'object'
+    && REQUIRED_ADAPTER_METHODS.every(method => typeof adapter[method] === 'function');
 }
 
 async function listDirectory(folder) {
@@ -82,8 +107,8 @@ class SaveGameAdapter {
     return undefined;
   }
 
-  async listSaves(folder, observe) {
-    const entries = await listDirectory(folder);
+  async listSaves(folder, observe, entries = undefined) {
+    entries ??= await listDirectory(folder);
     const units = await this.identifySaves(folder, entries);
     const results = [];
     for (const unit of units) {
@@ -110,7 +135,8 @@ class SaveGameAdapter {
     const result = [];
     const visit = async folder => {
       if (observe !== undefined) await observe(folder);
-      const units = await this.listSaves(folder, observe);
+      const entries = await listDirectory(folder);
+      const units = await this.listSaves(folder, observe, entries);
       if (observe !== undefined) {
         const directory = path.resolve(folder);
         for (const unit of units) {
@@ -126,7 +152,7 @@ class SaveGameAdapter {
       result.push(...units.map(unit => ({ ...unit, versionId: this.getSaveVersion(unit, root) })));
       const claimed = new Set(units.flatMap(unit => unit.members
         .filter(member => /[\\/]/.test(member)).map(member => member.split(/[\\/]/)[0])));
-      for (const entry of await listDirectory(folder)) {
+      for (const entry of entries) {
         if (entry.isDirectory() && !claimed.has(entry.name)) await visit(path.join(folder, entry.name));
       }
     };
@@ -138,8 +164,8 @@ class SaveGameAdapter {
     return this.listSaves(folder);
   }
 
-  saveCopyKey(_save, hash) {
-    return hash;
+  getDeduplicationIdentity(save) {
+    return save.slotName ?? save.name;
   }
 
   async removeSaveUnit(save) {
@@ -186,14 +212,34 @@ class SaveGameAdapter {
 
   async copyUniqueSaves(imports, destination) {
     const existing = await this.listProfileSaves(destination);
-    const hashes = new Set();
-    for (const save of existing) hashes.add(this.saveCopyKey(save, await hashSave(save)));
+    const candidates = new Map();
+    const seen = new Set();
+    const bucket = async save => {
+      const size = save.size ?? await saveSize(save);
+      return JSON.stringify([this.getDeduplicationIdentity(save), size]);
+    };
+    for (const save of existing) {
+      const key = await bucket(save);
+      if (!candidates.has(key)) candidates.set(key, []);
+      candidates.get(key).push(save);
+    }
+    const hashes = new Map();
     const unique = [];
     for (const save of imports) {
-      const hash = this.saveCopyKey(save, await hashSave(save));
-      if (hashes.has(hash)) continue;
-      hashes.add(hash);
-      unique.push(save);
+      const key = await bucket(save);
+      const hash = await hashSave(save);
+      const identity = JSON.stringify([key, hash]);
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      let duplicate = false;
+      for (const candidate of candidates.get(key) || []) {
+        if (!hashes.has(candidate)) hashes.set(candidate, await hashSave(candidate));
+        if (hashes.get(candidate) === hash) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (!duplicate) unique.push(save);
     }
     const planned = this.planSaveCopies(unique, existing.map(save => save.name));
     await this.copyPlannedSaves(planned, destination);
@@ -223,7 +269,8 @@ function resolveSaveGameCapabilities(adapter) {
     restoreBatch,
     getPrompt: getPrompt ?? (() => undefined),
   };
-  return { readProgress, copySaveUnit, liveRestore };
+  const inspectSaveLocation = bindAdapterMethod(adapter, 'inspectSaveLocation');
+  return { readProgress, copySaveUnit, liveRestore, inspectSaveLocation };
 }
 
 /** @param {SaveLocation} location */
@@ -341,6 +388,7 @@ function createSaveScanCache(readProgress) {
 
 module.exports = {
   SaveGameAdapter,
+  isSaveGameAdapter,
   resolveSaveGameCapabilities,
   resolveLiveSaveFolder,
   groupSaveUnits,

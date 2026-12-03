@@ -1,6 +1,7 @@
 'use strict';
 
 const { createSaveGameOperations } = require('./save-game-operations.js');
+const { isSaveGameAdapter } = require('./save-game-adapter.js');
 const React = require('react');
 const { MainPage, Table, IconBar, selectors, util } = require('vortex-api');
 const { Button, Alert } = require('react-bootstrap');
@@ -110,16 +111,22 @@ function sameProfiles(left, right) {
     profile.id === right[index].id && profile.name === right[index].name);
 }
 
-function selectInstalledMods(state, gameId) {
-  return Object.fromEntries(Object.entries(state.persistent?.mods?.[gameId] || {}).map(([id, mod]) => [
-    id, { mod, installPath: selectors.getModInstallPath(state, gameId, id) },
-  ]));
-}
-
-function sameInstalledMods(left, right) {
-  const ids = Object.keys(left);
-  return ids.length === Object.keys(right).length && ids.every(id =>
-    left[id].mod === right[id]?.mod && left[id].installPath === right[id]?.installPath);
+function makeInstalledModsSelector(gameId) {
+  let previousMods;
+  let previousStaging;
+  let result;
+  return state => {
+    const mods = state.persistent?.mods?.[gameId];
+    const staging = selectors.installPathForGame(state, gameId);
+    if (result === undefined || mods !== previousMods || staging !== previousStaging) {
+      previousMods = mods;
+      previousStaging = staging;
+      result = Object.fromEntries(Object.entries(mods || {}).map(([id, mod]) => [
+        id, { mod, installPath: selectors.getModInstallPath(state, gameId, id) },
+      ]));
+    }
+    return result;
+  };
 }
 
 function useSaveSource(active, read, apply, reportError) {
@@ -157,7 +164,7 @@ function SaveGamesPage(props) {
   const versionNames = Object.fromEntries(versions.map(version => [version.id, version.label]));
   const formatProgressLabel = config.formatProgress || formatProgress;
   const saveExtension = config.saveExtension || '.save';
-  const versionNameForSave = save => versionNames[save.versionId] || save.versionId || gameName;
+  const versionNameForSave = save => versionNames[save.versionId] || save.versionId || t('Unknown save version');
   const t = (key, replace) => api.translate(key, { ns: api.NAMESPACE, replace });
   const userDataPath = util.getVortexPath('userData');
   const tableId = `${gameId}-saves-all`;
@@ -167,14 +174,15 @@ function SaveGamesPage(props) {
   const [liveSaves, setLiveSaves] = React.useState([]);
   const [profileSaves, setProfileSaves] = React.useState([]);
   const [saveMods, setSaveMods] = React.useState([]);
-  const [tableSelection, setTableSelection] = React.useState([]);
+
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(undefined);
 
   const active = props.active !== false;
   const profiles = useSelector(state => listGameProfiles(state.persistent?.profiles, gameId), sameProfiles);
   const activeProfileId = useSelector(state => selectors.activeProfile(state)?.id);
-  const installedMods = useSelector(state => selectInstalledMods(state, gameId), sameInstalledMods);
+  const selectInstalledMods = React.useMemo(() => makeInstalledModsSelector(gameId), [gameId]);
+  const installedMods = useSelector(selectInstalledMods);
   const useModernLayout = useSelector(isModernSaveLayout);
   const operations = React.useMemo(() => createSaveGameOperations(config, userDataPath), [config, userDataPath]);
   const destinationProfile = profiles.find(profile => profile.id === activeProfileId) || profiles[0];
@@ -193,7 +201,7 @@ function SaveGamesPage(props) {
   React.useEffect(() => {
     if (active) {
       setError(undefined);
-      setTableSelection([]);
+
     }
   }, [active, profileQuery, installedMods, operations]);
 
@@ -205,7 +213,7 @@ function SaveGamesPage(props) {
     setError(undefined);
     try {
       await Promise.all([refreshLive(), refreshBackups(), refreshMods()]);
-      setTableSelection([]);
+
     } catch (error) {
       reportError(error);
     }
@@ -226,6 +234,24 @@ function SaveGamesPage(props) {
   const chooseAction = async (title, content, labels) => {
     const { action } = await api.showDialog('question', title, content, [t('Cancel'), ...labels].map(label => ({ label })));
     return labels.includes(action) ? action : undefined;
+  };
+
+  const chooseLocationVersion = async (location, versions) => {
+    const choices = new Map(versions.map(version => [t(version.label), version.id]));
+    const action = await chooseAction(t('Choose a game version for this save location'), {
+      text: t('Which version saves to “{{location}}”?', { location: location.path }),
+    }, [...choices.keys()]);
+    return choices.get(action);
+  };
+
+  const reportSaveWarning = async (message, details) => {
+    if (!details?.length) return;
+    try {
+      await api.sendNotification({ type: 'warning', message: [message, ...details].join('\n') });
+    } catch (error) {
+      // Reporting a warning must not replace the operation's result.
+      console.warn(message, details, error);
+    }
   };
 
   const requireDestinationProfile = () => {
@@ -269,7 +295,7 @@ function SaveGamesPage(props) {
     if (result === undefined) return;
     if (result.empty) throw new Error(t('No {{extension}} save files were found.', { extension: saveExtension }));
     await reloadSaveLists({ backups: true });
-    setTableSelection([]);
+
     await reportProfileImport(result, profile);
   });
 
@@ -279,9 +305,9 @@ function SaveGamesPage(props) {
       defaultPath: adapter.getSaveRoot(),
     });
     if (selected === undefined) return;
-    await operations.addAccount(selected);
+    await operations.addAccount(selected, chooseLocationVersion);
     await refreshLive();
-    setTableSelection([]);
+
   });
 
   const forgetSelectedAccount = rows => runBusy(async () => {
@@ -298,12 +324,13 @@ function SaveGamesPage(props) {
     if (confirmed === undefined) return;
     await operations.forgetAccount(account.path);
     await refreshLive();
-    setTableSelection([]);
+
   });
 
   const copySelectedToProfile = (rows, sourceKind) => runBusy(async () => {
     const profile = requireDestinationProfile();
-    const result = await operations.copyToProfile(rows, profile.id);
+    const result = await operations.copyToProfile(rows, profile.id, chooseLocationVersion);
+    if (result === undefined) return;
     await reloadSaveLists({ backups: true });
     if (sourceKind === 'mod') {
       await reportProfileImport(result, profile);
@@ -311,7 +338,7 @@ function SaveGamesPage(props) {
     }
 
     const { copied: backedUp, duplicates } = result;
-    setTableSelection([]);
+
     await api.sendNotification({
       id: `${gameId}-saves-copied-to-profile`,
       type: backedUp > 0 ? 'success' : 'info',
@@ -339,7 +366,7 @@ function SaveGamesPage(props) {
       chooseAction(t('Choose a destination slot'), {
         text: t('Choose the original slot for the older backup “{{save}}”.', { save: save.name }),
         message: prompt.message === undefined ? undefined : t(prompt.message),
-      }, prompt.choices));
+      }, prompt.choices), chooseLocationVersion);
     if (restorePlan === undefined) return;
 
     const confirmed = await chooseAction(t('Import saves into {{game}}?', { game: gameName }), {
@@ -357,11 +384,15 @@ function SaveGamesPage(props) {
     let result;
     try {
       result = await operations.restore(restorePlan);
+      await reportSaveWarning(t('Save restore cleanup was incomplete'), result.cleanupWarnings);
+    } catch (error) {
+      await reportSaveWarning(t('Save restore cleanup was incomplete'), error.cleanupWarnings);
+      throw error;
     } finally {
       await reloadSaveLists({ live: true, backups: planRestore });
     }
     const { imported, duplicates } = result;
-    setTableSelection([]);
+
     await api.sendNotification({
       id: `${gameId}-saves-applied`,
       type: imported > 0 ? 'success' : 'info',
@@ -378,7 +409,7 @@ function SaveGamesPage(props) {
     if (confirmed === undefined) return;
     await operations.removeSaves(rows);
     await reloadSaveLists({ live: true, backups: true });
-    setTableSelection([]);
+
   });
 
   const moveProfileSaves = async (rows, move) => runBusy(async () => {
@@ -391,10 +422,15 @@ function SaveGamesPage(props) {
     }, [...choices.keys()]);
     const destination = choices.get(action);
     if (destination === undefined) return;
-    if (move) await operations.moveProfileSaves(rows, destination.id);
-    else await operations.copyToProfile(rows, destination.id);
+    if (move) {
+      const result = await operations.moveProfileSaves(rows, destination.id);
+      await reportSaveWarning(t('Some saves changed during the move and were left in the source profile.'), result.kept);
+      await reportSaveWarning(t('Save move cleanup was incomplete'), result.cleanupWarnings);
+    } else {
+      await operations.copyToProfile(rows, destination.id);
+    }
     await reloadSaveLists({ backups: true });
-    setTableSelection([]);
+
   });
 
   const exportSelectedSaves = async rows => runBusy(async () => {
@@ -478,6 +514,41 @@ function SaveGamesPage(props) {
       progressLabel: formatProgressLabel(save.progress, t),
     }))),
   ];
+  const warnings = [
+    error ? e(Alert, { bsStyle: 'danger', key: 'error' }, error) : null,
+    profiles.length === 0 ? e(Alert, { bsStyle: 'warning', key: 'profile' }, t('Create a {{game}} profile in Vortex to back up or import saves.', { game: gameName })) : null,
+    noAccounts ? e(Alert, { bsStyle: 'warning', key: 'account' }, config.noLocationsMessage) : null,
+  ].filter(Boolean);
+
+
+  const toolbar = e(IconBar, {
+    className: useModernLayout ? undefined : 'menubar',
+    buttonType: useModernLayout ? 'icon' : undefined,
+    group: `${gameId}-savegame-toolbar`,
+    staticElements: toolbarActions,
+    t: api.translate,
+  });
+
+  return renderSavePageLayout({
+    modern: useModernLayout,
+    active,
+    pageId: props.pageId,
+    title: t(config.pageTitle),
+    description: config.description ? t(config.description) : undefined,
+    toolbar,
+    warnings,
+    table: e(SaveTable, {
+      gameId, tableId, tableData, sourceActions, groupedBySource, useModernLayout, busy, t,
+      profileCount: profiles.length, deleteSelectedSaves, exportSelectedSaves, forgetSelectedAccount, moveProfileSaves,
+    }),
+  });
+}
+
+function SaveTable({
+  gameId, tableId, tableData, sourceActions, groupedBySource, useModernLayout, busy, t, profileCount,
+  deleteSelectedSaves, exportSelectedSaves, forgetSelectedAccount, moveProfileSaves,
+}) {
+  const [tableSelection, setTableSelection] = React.useState([]);
   const rowsById = makeSaveRows(groupedBySource
     ? tableData.map(save => ({ ...save, sourceDisplay: '' }))
     : tableData);
@@ -508,38 +579,20 @@ function SaveGamesPage(props) {
     selectedKind !== 'mod' ? e(Button, { disabled: busy, onClick: () => deleteSelectedSaves(selectedRows) }, t('Delete')) : null,
     e(Button, { disabled: busy, onClick: () => exportSelectedSaves(selectedRows) }, t('Export')),
     canForgetSelectedAccount ? e(Button, { disabled: busy, onClick: () => forgetSelectedAccount(selectedRows) }, t('Forget account')) : null,
-    selectedKind === 'profile' && profiles.length > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, false) }, t('Copy profile')) : null,
-    selectedKind === 'profile' && profiles.length > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, true) }, t('Move profile')) : null,
+    selectedKind === 'profile' && profileCount > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, false) }, t('Copy profile')) : null,
+    selectedKind === 'profile' && profileCount > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, true) }, t('Move profile')) : null,
   ) : null;
-  const warnings = [
-    error ? e(Alert, { bsStyle: 'danger', key: 'error' }, error) : null,
-    profiles.length === 0 ? e(Alert, { bsStyle: 'warning', key: 'profile' }, t('Create a {{game}} profile in Vortex to back up or import saves.', { game: gameName })) : null,
-    noAccounts ? e(Alert, { bsStyle: 'warning', key: 'account' }, config.noLocationsMessage) : null,
-  ].filter(Boolean);
   const tableStyle = e('style', null, `.header-action[class*="table-${gameId}-saves-"], .cell-actions[class*="table-${gameId}-saves-"] { display: none !important; } .cell-action[class*="table-${gameId}-saves-"] { width: 120px; min-width: 120px; text-align: left !important; } .cell-progress[class*="table-${gameId}-saves-"] { text-align: left !important; }`);
-
-  const toolbar = e(IconBar, {
-    className: useModernLayout ? undefined : 'menubar',
-    buttonType: useModernLayout ? 'icon' : undefined,
-    group: `${gameId}-savegame-toolbar`,
-    staticElements: toolbarActions,
-    t: api.translate,
-  });
-
-  return renderSavePageLayout({
-    modern: useModernLayout,
-    active,
-    pageId: props.pageId,
-    title: t(config.pageTitle),
-    description: config.description ? t(config.description) : undefined,
-    toolbar,
-    warnings,
-    selectedActions,
-    table: e(React.Fragment, null, tableStyle, tableElement),
-  });
+  return e(React.Fragment, null,
+    useModernLayout && selectedActions !== null
+      ? e('div', { className: 'px-6 pt-4' }, selectedActions)
+      : selectedActions,
+    tableStyle,
+    tableElement,
+  );
 }
 
-function renderSavePageLayout({ modern, active, pageId, title, description, toolbar, warnings, selectedActions, table }) {
+function renderSavePageLayout({ modern, active, pageId, title, description, toolbar, warnings, table }) {
   if (modern) {
     const pageClass = active
       ? 'relative z-1000 opacity-100 delay-0'
@@ -567,8 +620,8 @@ function renderSavePageLayout({ modern, active, pageId, title, description, tool
         ),
         e('div', { className: '@container-[size] min-h-0 flex-1 overflow-auto outline-none', tabIndex: 0 },
           e('div', { className: 'w-full flex min-h-full flex-col gap-y-4' },
-            warnings.length > 0 || selectedActions !== null
-              ? e('div', { className: 'flex flex-col gap-y-4 px-6 pt-4' }, ...warnings, selectedActions)
+            warnings.length > 0
+              ? e('div', { className: 'flex flex-col gap-y-4 px-6 pt-4' }, ...warnings)
               : null,
             e('div', { className: 'mod-list-container flex flex-1 flex-col' }, table),
           ),
@@ -584,7 +637,6 @@ function renderSavePageLayout({ modern, active, pageId, title, description, tool
         ...warnings,
         e('h3', null, title),
         description ? e('p', null, description) : null,
-        selectedActions,
         table,
       ),
     ),
@@ -602,23 +654,18 @@ function renderSavePageLayout({ modern, active, pageId, title, description, tool
  * @property {string} liveSourceName
  * @property {string} addLocationTitle
  * @property {string} noLocationsMessage
- * @property {import('./save-game-adapter.js').SaveGameAdapter} adapter
+ * @property {import('./save-game-adapter.js').SaveAdapter} adapter
  */
 
 /** @param {SavePageConfig} config */
 function registerSaveGamePage(context, config) {
-  const adapterMethods = [
-    'getSaveRoot', 'listManagedAccounts', 'getProfileSavePath', 'listSaves',
-    'collectSaveFiles', 'listProfileSaves', 'copyUniqueSaves', 'removeSaveUnit', 'addManagedAccount', 'forgetManagedAccount',
-  ];
   if (typeof config?.gameId !== 'string' || typeof config?.gameName !== 'string'
       || typeof config.liveSourceName !== 'string' || typeof config.addLocationTitle !== 'string'
       || typeof config.noLocationsMessage !== 'string'
       || !Array.isArray(config.versions) || config.versions.length === 0
       || config.versions.some(version => typeof version.id !== 'string' || typeof version.label !== 'string')
       || (config.defaultVersionId !== undefined && !config.versions.some(version => version.id === config.defaultVersionId))
-      || !Array.isArray(config.importExtensions) || config.adapter === null || typeof config.adapter !== 'object'
-      || adapterMethods.some(method => typeof config.adapter[method] !== 'function')) {
+      || !Array.isArray(config.importExtensions) || !isSaveGameAdapter(config.adapter)) {
     throw new Error('Save games page requires game metadata, import extensions, save versions, and a complete adapter.');
   }
   const pageConfig = {

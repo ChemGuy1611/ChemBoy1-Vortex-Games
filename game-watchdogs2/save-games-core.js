@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { publishSaveFile, cleanSaveStaging } = require('./save-file-transaction.js');
 const { SaveGameAdapter } = require('./save-game-adapter.js');
 const { applySaveManifests, saveManifestEntry, writeSaveManifest } = require('./save-game-manifest.js');
 const { createSaveProgressReader } = require('./save-progress-reader.js');
@@ -61,10 +62,11 @@ async function readAccountSettings(userDataPath) {
     return {
       customPaths: Array.isArray(parsed.customPaths) ? parsed.customPaths.filter(item => typeof item === 'string') : [],
       ignoredPaths: Array.isArray(parsed.ignoredPaths) ? parsed.ignoredPaths.filter(item => typeof item === 'string') : [],
+      directVersions: Object.fromEntries(Object.entries(parsed.directVersions ?? {}).filter(([, id]) => GAME_IDS.includes(id))),
     };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { customPaths: [], ignoredPaths: [] };
+    return { customPaths: [], ignoredPaths: [], directVersions: {} };
   }
 }
 
@@ -74,7 +76,7 @@ async function writeAccountSettings(userDataPath, settings) {
   await fs.promises.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
 }
 
-function makeAccount(pathName, direct = false) {
+function makeAccount(pathName, direct = false, explicitVersion) {
   const id = path.basename(pathName);
   const lowerPath = pathName.toLowerCase();
   const sourceName = lowerPath.includes('gog') ? 'GOG'
@@ -85,6 +87,7 @@ function makeAccount(pathName, direct = false) {
     id,
     path: pathName,
     direct,
+    versionId: direct ? explicitVersion ?? (GAME_IDS.includes(id) ? id : undefined) : undefined,
     label: direct ? `${sourceName} save folder · ${id}` : `Ubisoft account · ${id.slice(-8)}`,
   };
 }
@@ -124,13 +127,14 @@ async function listManagedAccounts(userDataPath, rootPath) {
   const ignored = new Set(settings.ignoredPaths.map(normalizePathKey));
   const byPath = new Map();
   for (const account of await scanAccounts(rootPath)) {
-    if (!ignored.has(normalizePathKey(account.path))) byPath.set(normalizePathKey(account.path), account);
+    const key = normalizePathKey(account.path);
+    if (!ignored.has(key)) byPath.set(key, makeAccount(account.path, account.direct, settings.directVersions[key]));
   }
   for (const accountPath of settings.customPaths) {
     const key = normalizePathKey(accountPath);
     if (ignored.has(key) || byPath.has(key)) continue;
     if (await accountHasSaves(accountPath)) {
-      byPath.set(key, makeAccount(accountPath, (await listSaves(accountPath)).length > 0));
+      byPath.set(key, makeAccount(accountPath, (await listSaves(accountPath)).length > 0, settings.directVersions[key]));
     }
   }
   return [...byPath.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -141,12 +145,20 @@ function isDiscoveredAccount(rootPath, accountPath) {
   return relative !== '' && relative !== '..' && !path.isAbsolute(relative) && path.dirname(relative) === '.';
 }
 
-async function addManagedAccount(userDataPath, rootPath, accountPath) {
+async function inspectSaveLocation(accountPath) {
   const stat = await fs.promises.stat(accountPath);
   if (!stat.isDirectory() || !(await accountHasSaves(accountPath))) {
     throw new Error('The selected folder must contain numbered .save files, or a 2688/3619 folder.');
   }
+  return makeAccount(path.resolve(accountPath), (await listSaves(accountPath)).length > 0);
+}
+
+async function addManagedAccount(userDataPath, rootPath, accountPath, versionId) {
+  const account = await inspectSaveLocation(accountPath);
   const settings = await readAccountSettings(userDataPath);
+  if (account.direct && GAME_IDS.includes(versionId)) {
+    settings.directVersions[normalizePathKey(accountPath)] = versionId;
+  }
   settings.ignoredPaths = settings.ignoredPaths.filter(item => normalizePathKey(item) !== normalizePathKey(accountPath));
   if (isDiscoveredAccount(rootPath, accountPath)) {
     settings.customPaths = settings.customPaths.filter(item => normalizePathKey(item) !== normalizePathKey(accountPath));
@@ -154,12 +166,13 @@ async function addManagedAccount(userDataPath, rootPath, accountPath) {
     settings.customPaths.push(path.resolve(accountPath));
   }
   await writeAccountSettings(userDataPath, settings);
-  return makeAccount(accountPath);
+  return { ...account, versionId: settings.directVersions[normalizePathKey(accountPath)] ?? account.versionId };
 }
 
 async function forgetManagedAccount(userDataPath, rootPath, accountPath) {
   const settings = await readAccountSettings(userDataPath);
   settings.customPaths = settings.customPaths.filter(item => normalizePathKey(item) !== normalizePathKey(accountPath));
+  delete settings.directVersions[normalizePathKey(accountPath)];
   if (isDiscoveredAccount(rootPath, accountPath) && !settings.ignoredPaths.some(item => normalizePathKey(item) === normalizePathKey(accountPath))) {
     settings.ignoredPaths.push(path.resolve(accountPath));
   }
@@ -238,30 +251,45 @@ function sameSlotContents(left, right) {
   return left === undefined ? right === undefined : right !== undefined && left.equals(right);
 }
 
-async function commitLiveRestore(changes) {
-  const committed = [];
+async function restoreDisplacedFile(change, displaced, retained) {
+  try {
+    await publishSaveFile(displaced, change.target);
+  } catch (error) {
+    retained.add(change.staging);
+    throw new Error(`The slot is occupied or could not be restored. The displaced file is at ${displaced}.`, { cause: error });
+  }
+}
+
+async function commitLiveRestore(changes, retained) {
+  const touched = [];
   try {
     for (const change of changes) {
-      const { targetName, target, previous, stagedPath } = change;
-      if (!sameSlotContents(previous, await readLiveSlot(target))) {
+      const { targetName, target, previous, stagedPath, displacedPath } = change;
+      if (previous !== undefined) {
+        // Rename captures the actual file at the time of replacement, including an intervening write.
+        await fs.promises.rename(target, displacedPath);
+        change.displaced = true;
+      }
+      touched.push(change);
+      if (change.displaced && !sameSlotContents(previous, await readLiveSlot(displacedPath))) {
         throw new Error(`Save slot ${targetName} changed. Review the restore and try again.`);
       }
-      if (previous === undefined) {
-        await fs.promises.copyFile(stagedPath, target, fs.constants.COPYFILE_EXCL);
-      } else {
-        await fs.promises.rename(stagedPath, target);
-      }
-      committed.push(change);
+      await publishSaveFile(stagedPath, target);
+      change.published = true;
     }
   } catch (error) {
     const rollbackErrors = [];
-    for (const { targetName, target, incoming, backupPath } of committed.reverse()) {
+    for (const change of touched.reverse()) {
+      const { targetName, target, incoming, displacedPath, rollbackPath } = change;
       try {
-        if (!sameSlotContents(incoming, await readLiveSlot(target))) {
-          throw new Error(`${targetName} changed after the restore wrote it`);
+        if (change.published) {
+          await fs.promises.rename(target, rollbackPath);
+          if (!sameSlotContents(incoming, await readLiveSlot(rollbackPath))) {
+            await restoreDisplacedFile(change, rollbackPath, retained);
+            throw new Error(`${targetName} changed after the restore wrote it`);
+          }
         }
-        if (backupPath === undefined) await fs.promises.unlink(target);
-        else await fs.promises.rename(backupPath, target);
+        if (change.displaced) await restoreDisplacedFile(change, displacedPath, retained);
       } catch (rollbackError) {
         rollbackErrors.push(`${targetName}: ${rollbackError.message}`);
       }
@@ -333,19 +361,28 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     if (this.restoringLiveSaves) throw new Error('A Watch Dogs 2 restore is already running.');
     this.restoringLiveSaves = true;
     const stagingFolders = [];
+    const retained = new Set();
     const changes = [];
     let requested = 0;
+    let failure;
+    let cleanupWarnings;
     try {
       for (const { plans, destination, backupDirectory } of destinations) {
         requested += plans.length;
         changes.push(...await this.stageLiveRestore(plans, destination, backupDirectory, stagingFolders));
       }
-      await commitLiveRestore(changes);
-      return { planned: changes, duplicates: requested - changes.length };
+      await commitLiveRestore(changes, retained);
+    } catch (error) {
+      failure = error;
     } finally {
+      cleanupWarnings = await cleanSaveStaging(stagingFolders.filter(folder => !retained.has(folder)));
       this.restoringLiveSaves = false;
-      for (const staging of stagingFolders) await fs.promises.rm(staging, { recursive: true, force: true });
     }
+    if (failure !== undefined) {
+      failure.cleanupWarnings = cleanupWarnings;
+      throw failure;
+    }
+    return { planned: changes, duplicates: requested - changes.length, cleanupWarnings };
   }
 
   async stageLiveRestore(plans, destination, backupDirectory, stagingFolders) {
@@ -372,7 +409,10 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     stagingFolders.push(staging);
     const backups = [];
     for (const change of changes) {
+      change.staging = staging;
       change.stagedPath = path.join(staging, `${change.targetName}.tmp`);
+      change.displacedPath = path.join(staging, `${change.targetName}.displaced`);
+      change.rollbackPath = path.join(staging, `${change.targetName}.rollback`);
       await fs.promises.writeFile(change.stagedPath, change.incoming);
       if (change.previous !== undefined) {
         change.backupPath = path.join(staging, change.targetName);
@@ -390,7 +430,7 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
   }
 
   getSaveVersion(save, root) {
-    return path.relative(root, save.path).split(/[\\/]/).find(segment => GAME_IDS.includes(segment));
+    return path.relative(root, save.path).split(/[\\/]/).reverse().find(segment => GAME_IDS.includes(segment));
   }
 
   async listProfileSaves(folder) {
@@ -412,8 +452,8 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     return saves;
   }
 
-  saveCopyKey(save, hash) {
-    return `${this.getOriginalSlotName(save)}:${hash}`;
+  getDeduplicationIdentity(save) {
+    return this.getOriginalSlotName(save);
   }
 
   planSaveCopies(items) {
@@ -461,6 +501,7 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
   getSaveRoot = getSaveRoot;
   listManagedAccounts = listManagedAccounts;
   getProfileSavePath = getProfileSavePath;
+  inspectSaveLocation = inspectSaveLocation;
   addManagedAccount = addManagedAccount;
   forgetManagedAccount = forgetManagedAccount;
   readProgress = readSaveProgress;
@@ -468,8 +509,6 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
 
 const adapter = new WatchDogs2SaveAdapter();
 const listSaves = adapter.listSaves.bind(adapter);
-const collectSaveFiles = adapter.collectSaveFiles.bind(adapter);
-const copyUniqueSaves = adapter.copyUniqueSaves.bind(adapter);
 
 module.exports = {
   adapter,
@@ -483,9 +522,6 @@ module.exports = {
   listManagedAccounts,
   addManagedAccount,
   forgetManagedAccount,
-  listSaves,
-  collectSaveFiles,
   parseSaveProgress,
   readSaveProgress,
-  copyUniqueSaves,
 };

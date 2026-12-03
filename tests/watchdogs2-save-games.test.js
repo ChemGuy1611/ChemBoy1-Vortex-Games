@@ -40,10 +40,10 @@ async function prepareRestore(t, occupiedFirst = true) {
 
 test("a failed second replacement rolls back the first slot and keeps its recovery snapshot", async (t) => {
   const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t);
-  const rename = fs.rename;
-  t.mock.method(fs, "rename", async (source, target) => {
-    if (target === liveSecond) throw new Error("Injected second-slot failure");
-    await rename(source, target);
+  const link = fs.link;
+  t.mock.method(fs, "link", async (source, target) => {
+    if (target === liveSecond && source.endsWith(".tmp")) throw new Error("Injected second-slot failure");
+    await link(source, target);
   });
 
   await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Injected second-slot failure/);
@@ -56,10 +56,10 @@ test("a failed second replacement rolls back the first slot and keeps its recove
 
 test("rollback removes a slot created by the failed restore", async (t) => {
   const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t, false);
-  const rename = fs.rename;
-  t.mock.method(fs, "rename", async (source, target) => {
-    if (target === liveSecond) throw new Error("Injected second-slot failure");
-    await rename(source, target);
+  const link = fs.link;
+  t.mock.method(fs, "link", async (source, target) => {
+    if (target === liveSecond && source.endsWith(".tmp")) throw new Error("Injected second-slot failure");
+    await link(source, target);
   });
 
   await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Injected second-slot failure/);
@@ -69,13 +69,13 @@ test("rollback removes a slot created by the failed restore", async (t) => {
 
 test("rollback preserves intervening changes and reports where recovery copies are stored", async (t) => {
   const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t);
-  const rename = fs.rename;
-  t.mock.method(fs, "rename", async (source, target) => {
-    if (target === liveSecond) {
+  const link = fs.link;
+  t.mock.method(fs, "link", async (source, target) => {
+    if (target === liveSecond && source.endsWith(".tmp")) {
       await fs.writeFile(liveFirst, "external write");
       throw new Error("Injected second-slot failure");
     }
-    await rename(source, target);
+    await link(source, target);
   });
 
   await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /Rollback could not restore.*recovery backups/);
@@ -90,10 +90,10 @@ test("a failed restore rolls back changes across live version folders", async (t
   const nextVersion = path.join(path.dirname(live), "next-version");
   const nextSlot = await writeSave(nextVersion, "2.save", "another original");
   const nextPlans = await adapter.planLiveRestore([plans[1].save], nextVersion);
-  const rename = fs.rename;
-  t.mock.method(fs, "rename", async (source, target) => {
-    if (target === nextSlot) throw new Error("Injected next-version failure");
-    await rename(source, target);
+  const link = fs.link;
+  t.mock.method(fs, "link", async (source, target) => {
+    if (target === nextSlot && source.endsWith(".tmp")) throw new Error("Injected next-version failure");
+    await link(source, target);
   });
 
   await assert.rejects(adapter.restoreLiveSaveBatch([
@@ -491,4 +491,164 @@ test("refresh checks mod metadata and rescans only the installation with changed
   assert.deepEqual(removed.saveMods[0].files.map(save => save.name), ["2.save"]);
   assert.equal(scan.mock.callCount(), 5);
   assert.equal(progress.mock.callCount(), 6);
+});
+
+test("restore preserves a write between validation and displacement", async (t) => {
+  const { adapter, backup, live, liveFirst, liveSecond, plans } = await prepareRestore(t);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (source, target) => {
+    if (source === liveSecond && target.endsWith(".displaced")) {
+      await fs.writeFile(source, "external save just before displacement");
+    }
+    await rename(source, target);
+  });
+  await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /2\.save changed/);
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "external save just before displacement");
+  assert.equal(await fs.readFile(liveFirst, "utf8"), "old companion");
+});
+
+test("restore preserves a newly created file in a slot it has displaced", async (t) => {
+  const { adapter, backup, live, liveSecond, plans } = await prepareRestore(t);
+  const link = fs.link;
+  t.mock.method(fs, "link", async (source, target) => {
+    if (target === liveSecond && source.endsWith(".tmp")) await fs.writeFile(target, "new external path");
+    await link(source, target);
+  });
+  await assert.rejects(adapter.restoreLiveSaves(plans, live, backup), /displaced file is at/);
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "new external path");
+  const folder = (await fs.readdir(live)).find(name => name.startsWith(".vortex-restore-"));
+  assert.equal(await fs.readFile(path.join(live, folder, "2.save.displaced"), "utf8"), "old playable");
+});
+
+test("cleanup warnings preserve a successful restore and cleanup continues across destinations", async (t) => {
+  const { adapter, backup, live, liveSecond, plans } = await prepareRestore(t);
+  const nextVersion = path.join(path.dirname(live), "next-version");
+  const nextSlot = await writeSave(nextVersion, "2.save", "another original");
+  const nextPlans = await adapter.planLiveRestore([plans[1].save], nextVersion);
+  const remove = fs.rm;
+  const attempted = [];
+  t.mock.method(fs, "rm", async (folder, options) => {
+    if (path.basename(folder).startsWith(".vortex-restore-")) {
+      attempted.push(path.dirname(folder));
+      if (path.dirname(folder) === live) throw new Error("Injected cleanup failure");
+    }
+    await remove(folder, options);
+  });
+  const result = await adapter.restoreLiveSaveBatch([
+    { plans, destination: live, backupDirectory: backup },
+    { plans: nextPlans, destination: nextVersion, backupDirectory: path.join(backup, "next-version") },
+  ]);
+  assert.equal(result.planned.length, 3);
+  assert.match(result.cleanupWarnings[0], /Injected cleanup failure/);
+  assert.deepEqual(attempted, [live, nextVersion]);
+  assert.equal(await fs.readFile(liveSecond, "utf8"), "new playable");
+  assert.equal(await fs.readFile(nextSlot, "utf8"), "new playable");
+});
+
+test("profile moves retain externally updated sources after copying or deduplicating", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const ops = createSaveGameOperations({ ...config, adapter }, root);
+  const source = adapter.getProfileSavePath(root, "origin", "2688");
+  const file = await writeSave(source, "2.save", "approved source");
+  const rows = await adapter.listProfileSaves(source);
+  const moveRows = rows.map(row => ({ ...row, versionId: "2688" }));
+  const copy = adapter.copyUniqueSaves.bind(adapter);
+  t.mock.method(adapter, "copyUniqueSaves", async (items, destination) => {
+    const result = await copy(items, destination);
+    await fs.writeFile(file, "updated source after copy");
+    return result;
+  });
+  for (const duplicate of [false, true]) {
+    const result = await ops.moveProfileSaves(moveRows, "destination");
+    assert.deepEqual(result, { copied: duplicate ? 0 : 1, duplicates: duplicate ? 1 : 0, kept: ["2.save"], cleanupWarnings: [] });
+    assert.equal(await fs.readFile(file, "utf8"), "updated source after copy");
+    const [backup] = await ops.readProfileSaves([{ id: "destination", name: "Destination" }]);
+    assert.equal(await fs.readFile(backup.path, "utf8"), "approved source");
+    await fs.writeFile(file, "approved source");
+  }
+  adapter.copyUniqueSaves.mock.restore();
+  assert.deepEqual(await ops.moveProfileSaves(moveRows, "destination"), { copied: 0, duplicates: 1, kept: [], cleanupWarnings: [] });
+  await assert.rejects(fs.access(file), { code: "ENOENT" });
+});
+
+test("a profile move preserves a source modified at the moment it is quarantined", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const ops = createSaveGameOperations({ ...config, adapter }, root);
+  const source = adapter.getProfileSavePath(root, "origin", "2688");
+  const file = await writeSave(source, "2.save", "before");
+  const rows = await adapter.listProfileSaves(source);
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (from, to) => {
+    if (from === file) await fs.writeFile(file, "written at rename");
+    await rename(from, to);
+  });
+  const result = await ops.moveProfileSaves(rows, "destination");
+  assert.deepEqual(result.kept, ["2.save"]);
+  assert.equal(await fs.readFile(file, "utf8"), "written at rename");
+});
+
+test("direct location versions use the adapter or an explicit persisted choice", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  t.mock.method(adapter, "getSaveRoot", () => path.join(root, "ubisoft"));
+  const ops = createSaveGameOperations({ ...config, adapter }, root);
+  const nested = path.join(root, "3619", "2688");
+  const ambiguous = path.join(root, "2688", "custom");
+  await writeSave(nested, "2.save", "Ubisoft edition");
+  await writeSave(ambiguous, "3.save", "Steam edition");
+  assert.equal((await ops.addAccount(nested, () => assert.fail("Known version"))).versionId, "2688");
+  assert.equal(await ops.addAccount(ambiguous, () => undefined), undefined);
+  assert.equal((await ops.scanLive()).accounts.length, 1);
+  assert.equal((await ops.addAccount(ambiguous, () => "3619")).versionId, "3619");
+  const { accounts, liveSaves } = await ops.scanLive();
+  assert.deepEqual(Object.fromEntries(liveSaves.map(save => [save.name, save.versionId])), {
+    "2.save": "2688", "3.save": "3619",
+  });
+  await assert.rejects(ops.prepareRestore([liveSaves.find(save => save.versionId === "3619")],
+    accounts.find(account => account.path === nested), "profile", () => undefined), /selected save version/);
+});
+
+test("deduplication keeps identical bytes in distinct folder slots", async (t) => {
+  class SlotAdapter extends SaveGameAdapter {
+    identifySaves(_, entries) {
+      return entries.filter(entry => entry.isDirectory() && entry.name.startsWith("slot-")).map(entry => ({
+        name: entry.name, members: [entry.name + "/state.bin"],
+      }));
+    }
+  }
+  const root = await makeFixture(t);
+  const adapter = new SlotAdapter();
+  const source = path.join(root, "source");
+  const destination = path.join(root, "backup");
+  for (const name of ["slot-A", "slot-B"]) await writeSave(path.join(source, name), "state.bin", "identical");
+  const saves = await adapter.listSaves(source);
+  assert.equal((await adapter.copyUniqueSaves(saves, destination)).planned.length, 2);
+  assert.equal((await adapter.copyUniqueSaves(saves, destination)).duplicates, 2);
+  assert.deepEqual((await adapter.listSaves(destination)).map(save => save.name), ["slot-A", "slot-B"]);
+});
+
+test("snapshot batches skip unchanged slots and deduplication skips unrelated history", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const source = path.join(root, "source");
+  const destination = path.join(root, "history", "2688");
+  await writeSave(source, "1.save", "same");
+  await writeSave(source, "2.save", "old");
+  await adapter.copyUniqueSaves(await adapter.listSaves(source), destination);
+  await writeSave(source, "2.save", "new");
+  const list = adapter.listProfileSaves.bind(adapter);
+  t.mock.method(adapter, "listProfileSaves", async folder => [
+    ...await list(folder),
+    { name: "3.save", size: 3, path: path.join(root, "unreadable-unrelated-history") },
+    { name: "2.save", size: 99, path: path.join(root, "unreadable-other-size") },
+  ]);
+  const result = await adapter.copyUniqueSaves(await adapter.listSaves(source), destination);
+  assert.deepEqual(result.planned.map(save => save.name), ["2.save"]);
+  assert.equal(result.duplicates, 1);
+  const saves = await list(destination);
+  const original = saves.find(save => save.name === "1.save");
+  const newer = saves.find(save => save.snapshotId !== original.snapshotId);
+  assert.deepEqual(saves.filter(save => save.snapshotId === newer.snapshotId).map(save => save.name), ["2.save"]);
 });

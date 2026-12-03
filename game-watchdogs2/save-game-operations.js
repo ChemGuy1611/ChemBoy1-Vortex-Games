@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { applySaveManifests } = require('./save-game-manifest.js');
+const { moveVerifiedSaveUnits } = require('./save-file-transaction.js');
 const {
   resolveSaveGameCapabilities, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache,
 } = require('./save-game-adapter.js');
@@ -13,16 +14,24 @@ function createSaveGameOperations(config, userDataPath) {
   const versionsById = new Map(versions.map(version => [version.id, version]));
   const defaultVersionId = config.defaultVersionId || versionIds[0];
   const saveExtension = config.saveExtension || '.save';
-  const { readProgress, copySaveUnit, liveRestore } = resolveSaveGameCapabilities(adapter);
+  const { readProgress, copySaveUnit, liveRestore, inspectSaveLocation } = resolveSaveGameCapabilities(adapter);
   const scanCache = createSaveScanCache(readProgress);
   const profilePathFor = (profileId, versionId) => adapter.getProfileSavePath(userDataPath, profileId, versionId);
-  const directVersionFor = account => path.resolve(account.path).split(/[\\/]/).find(id => versionIds.includes(id));
+  const knownLocationVersion = account => versionIds.includes(account.versionId)
+    ? account.versionId : versions.length === 1 ? defaultVersionId : undefined;
+  const chooseLocationVersion = async (account, chooseVersion) => {
+    const known = knownLocationVersion(account);
+    if (known !== undefined) return known;
+    if (chooseVersion === undefined) throw new Error('Choose a game version for this save location.');
+    const selected = await chooseVersion(account, versions);
+    return versionIds.includes(selected) ? selected : undefined;
+  };
 
   const readLiveSaves = async accountList => {
     const result = [];
     for (const account of accountList) {
       const accountVersions = account.direct
-        ? [versionsById.get(directVersionFor(account) || defaultVersionId)]
+        ? [{ id: knownLocationVersion(account) }]
         : versions;
       for (const version of accountVersions) {
         const folder = resolveLiveSaveFolder(account, version);
@@ -99,8 +108,22 @@ function createSaveGameOperations(config, userDataPath) {
     return { accounts, liveSaves: await readLiveSaves(accounts) };
   };
 
-  const copyToProfile = async (saves, profileId) => {
-    const groups = groupSaveUnits(saves, versionIds, defaultVersionId);
+  const copyToProfile = async (saves, profileId, chooseVersion) => {
+    const selectedVersions = new Map();
+    const versioned = [];
+    for (const save of saves) {
+      if (save.kind !== 'live' || versionIds.includes(save.versionId)) {
+        versioned.push(save);
+        continue;
+      }
+      if (!selectedVersions.has(save.accountPath)) {
+        const version = await chooseLocationVersion({ path: save.accountPath, label: save.accountLabel }, chooseVersion);
+        if (version === undefined) return undefined;
+        selectedVersions.set(save.accountPath, version);
+      }
+      versioned.push({ ...save, versionId: selectedVersions.get(save.accountPath) });
+    }
+    const groups = groupSaveUnits(versioned, versionIds, defaultVersionId);
     let copied = 0;
     let duplicates = 0;
     for (const [versionId, items] of groups) {
@@ -145,14 +168,15 @@ function createSaveGameOperations(config, userDataPath) {
     }
   };
 
-  const prepareRestore = async (rows, account, profileId, chooseSlot) => {
+  const prepareRestore = async (rows, account, profileId, chooseSlot, chooseVersion) => {
     if (liveRestore !== undefined && profileId === undefined) throw new Error('A profile is required for restore backups.');
     const groups = groupSaveUnits(rows, versionIds, defaultVersionId);
     const destinations = [];
     const directoryKeys = new Set();
     if (account.direct) {
-      const directVersion = directVersionFor(account);
-      if (groups.size !== 1 || (directVersion !== undefined && !groups.has(directVersion))) {
+      const directVersion = await chooseLocationVersion(account, chooseVersion);
+      if (directVersion === undefined) return undefined;
+      if (groups.size !== 1 || !groups.has(directVersion)) {
         throw new Error('Choose a save location for the selected save version.');
       }
     }
@@ -181,6 +205,12 @@ function createSaveGameOperations(config, userDataPath) {
     return { destinations, profileId, versionIds: [...groups.keys()] };
   };
 
+  const restoreResult = (imported, duplicates, cleanupWarnings) => {
+    const result = { imported, duplicates };
+    if (cleanupWarnings?.length) result.cleanupWarnings = cleanupWarnings;
+    return result;
+  };
+
   const restore = async ({ destinations, profileId }) => {
     if (liveRestore?.restoreBatch !== undefined) {
       const result = await liveRestore.restoreBatch(destinations.map(({ version, directory, plan }) => ({
@@ -188,28 +218,36 @@ function createSaveGameOperations(config, userDataPath) {
         destination: directory,
         backupDirectory: profilePathFor(profileId, version),
       })));
-      return { imported: result.planned.length, duplicates: result.duplicates };
+      return restoreResult(result.planned.length, result.duplicates, result.cleanupWarnings);
     }
     let imported = 0;
     let duplicates = 0;
+    const cleanupWarnings = [];
     for (const { version, imports, directory, plan } of destinations) {
       const result = liveRestore !== undefined
         ? await liveRestore.restore(plan, directory, profilePathFor(profileId, version))
         : await adapter.copyUniqueSaves(imports, directory);
       imported += result.planned.length;
       duplicates += result.duplicates;
+      if (result.cleanupWarnings !== undefined) cleanupWarnings.push(...result.cleanupWarnings);
     }
-    return { imported, duplicates };
+    return restoreResult(imported, duplicates, cleanupWarnings);
   };
 
   const removeSaves = async rows => {
     for (const row of rows) await adapter.removeSaveUnit(row);
   };
 
-  const moveProfileSaves = async (rows, destinationProfileId) => {
-    const result = await copyToProfile(rows, destinationProfileId);
-    await removeSaves(rows);
-    return result;
+  const moveProfileSaves = (rows, destinationProfileId) => {
+    for (const row of rows) {
+      const versionId = versionIds.includes(row.versionId) ? row.versionId : defaultVersionId;
+      const destination = profilePathFor(destinationProfileId, versionId);
+      const relative = path.relative(destination, row.path);
+      if (row.profileId === destinationProfileId || (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..')) {
+        throw new Error('Choose a different destination profile for this move.');
+      }
+    }
+    return moveVerifiedSaveUnits(rows, replicas => copyToProfile(replicas, destinationProfileId));
   };
 
   const exportSaves = async (rows, destinationRoot) => {
@@ -225,7 +263,12 @@ function createSaveGameOperations(config, userDataPath) {
     scanLive,
     scanInstalledSaveMods,
     readProfileSaves,
-    addAccount: selected => adapter.addManagedAccount(userDataPath, adapter.getSaveRoot(), selected),
+    async addAccount(selected, chooseVersion) {
+      const location = await inspectSaveLocation?.(selected);
+      const versionId = location?.direct ? await chooseLocationVersion(location, chooseVersion) : undefined;
+      if (location?.direct && versionId === undefined) return undefined;
+      return adapter.addManagedAccount(userDataPath, adapter.getSaveRoot(), selected, versionId);
+    },
     forgetAccount: selected => adapter.forgetManagedAccount(userDataPath, adapter.getSaveRoot(), selected),
     copyToProfile,
     importFromPath,
