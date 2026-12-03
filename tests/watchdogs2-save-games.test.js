@@ -6,6 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { SaveGameAdapter, createSaveScanCache } = require("../game-watchdogs2/save-game-adapter.js");
+const { createSaveGameOperations } = require("../game-watchdogs2/save-game-operations.js");
+const config = require("../game-watchdogs2/save-game-config.js");
 const { WatchDogs2SaveAdapter } = require("../game-watchdogs2/save-games-core.js");
 
 async function makeFixture(t) {
@@ -188,4 +190,88 @@ test("explicitly added version folders stay visible under an ignored parent acco
   await adapter.addManagedAccount(root, accountRoot, version);
   const locations = await new WatchDogs2SaveAdapter().listManagedAccounts(root, accountRoot);
   assert.deepEqual(locations.map(item => [item.path, item.direct]), [[version, true]]);
+});
+
+test("archive import cleans up staging after cancellation, extraction failure, and success", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+  const archive = path.join(root, "saves.zip");
+  let stage;
+  const extractArchive = async (input, destination) => {
+    assert.equal(input, archive);
+    stage = destination;
+    await writeSave(path.join(stage, "2688"), "2.save", "Ubisoft slot");
+    await writeSave(stage, "3.save", "Unidentified slot");
+  };
+  const importArchive = (chooseVersion) => operations.importFromPath(archive, "profile", { extractArchive, chooseVersion });
+
+  assert.equal(await importArchive(() => undefined), undefined);
+  await assert.rejects(fs.stat(stage), { code: "ENOENT" });
+  assert.deepEqual(await operations.readProfileSaves([{ id: "profile", name: "Profile" }]), []);
+
+  await assert.rejects(operations.importFromPath(archive, "profile", {
+    extractArchive: async (input, destination) => {
+      await extractArchive(input, destination);
+      throw new Error("Injected extraction failure");
+    },
+    chooseVersion: () => assert.fail("Cannot prompt after an extraction failure"),
+  }), /Injected extraction failure/);
+  await assert.rejects(fs.stat(stage), { code: "ENOENT" });
+
+  assert.deepEqual(await importArchive((versions) => versions.find((version) => version.id === "3619").id), {
+    copied: 2,
+    duplicates: 0,
+  });
+  await assert.rejects(fs.stat(stage), { code: "ENOENT" });
+  const saves = await operations.readProfileSaves([{ id: "profile", name: "Profile" }]);
+  assert.deepEqual(saves.map(({ versionId, name }) => [versionId, name]), [["2688", "2.save"], ["3619", "3.save"]]);
+});
+
+test("restore preparation passes Watch Dogs 2 slot choices to the caller and backs up the replaced slot", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const operations = createSaveGameOperations({ ...config, adapter, versions: [{ id: "2688", folder: "" }] }, root);
+  const account = { path: path.join(root, "account"), label: "Account" };
+  const liveFile = await writeSave(account.path, "2.save", "previous playable");
+  const source = path.join(root, "source");
+  await writeSave(source, "5.save", "legacy playable");
+  const rows = await adapter.listSaves(source);
+
+  assert.equal(await operations.prepareRestore(rows, account, "profile", () => undefined), undefined);
+  const plan = await operations.prepareRestore(rows, account, "profile", (save, prompt) => {
+    assert.equal(save.name, "5.save");
+    assert.deepEqual(prompt.choices, ["2.save", "3.save", "4.save", "1.save"]);
+    assert.match(prompt.message, /1\.save for companion data/);
+    return "2.save";
+  });
+  assert.equal(await fs.readFile(liveFile, "utf8"), "previous playable");
+  assert.deepEqual(await operations.restore(plan), { imported: 1, duplicates: 0 });
+  assert.equal(await fs.readFile(liveFile, "utf8"), "legacy playable");
+  assert.deepEqual(await fs.readdir(account.path), ["2.save"]);
+  const [backup] = await operations.readProfileSaves([{ id: "profile", name: "Profile" }]);
+  assert.equal(backup.name, "2.save");
+  assert.equal(await fs.readFile(backup.path, "utf8"), "previous playable");
+});
+
+test("discovery combines live, profile, and installed mod saves without Vortex", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const liveRoot = path.join(root, "ubisoft");
+  t.mock.method(adapter, "getSaveRoot", () => liveRoot);
+  const account = path.join(liveRoot, "player");
+  await writeSave(path.join(account, "2688"), "2.save", "live");
+  await writeSave(adapter.getProfileSavePath(root, "profile", "2688"), "3.save", "backup");
+  const modRoot = path.join(root, "mod");
+  const modPath = await writeSave(path.join(modRoot, "3619"), "4.save", "mod");
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+
+  const result = await operations.scan([{ id: "profile", name: "Profile" }], {
+    mod: { mod: { attributes: { modName: "Save mod" } }, installPath: modRoot },
+  });
+  assert.deepEqual(result.accounts.map(({ path }) => path), [account]);
+  assert.deepEqual(result.liveSaves.map(({ accountPath, name }) => [accountPath, name]), [[account, "2.save"]]);
+  assert.deepEqual(result.profileSaves.map(({ profileId, name }) => [profileId, name]), [["profile", "3.save"]]);
+  assert.equal(result.saveMods[0].name, "Save mod");
+  assert.deepEqual(result.saveMods[0].files.map(({ path, versionId }) => [path, versionId]), [[modPath, "3619"]]);
 });

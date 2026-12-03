@@ -274,13 +274,21 @@ async function commitLiveRestore(changes) {
 }
 
 class WatchDogs2SaveAdapter extends SaveGameAdapter {
-  legacyRestoreHelp = 'Use 1.save for companion data and 2.save, 3.save, or 4.save for a playable save.';
   restoringLiveSaves = false;
 
   getLegacyRestoreTargets(save) {
     return SAVE_NAME.test(save.name) && ![COMPANION_FILE, ...PLAYABLE_SLOTS].includes(save.name.toLowerCase())
       ? [...PLAYABLE_SLOTS, COMPANION_FILE]
       : [];
+  }
+
+  getLegacyRestorePrompt(save) {
+    const choices = this.getLegacyRestoreTargets(save);
+    if (choices.length === 0) return undefined;
+    return {
+      choices,
+      message: 'Use 1.save for companion data and 2.save, 3.save, or 4.save for a playable save.',
+    };
   }
 
   async planLiveRestore(saves, destination) {

@@ -8,17 +8,18 @@ The repository's `template-basic`, Unity, Unreal, Godot, and Snowdrop extensions
 
 | File | Responsibility |
 | --- | --- |
-| `save-game-manager.js` | Shared page registration, table, common source/profile/mod rows, selection actions, and progress column. |
+| `save-game-manager.js` | Shared page registration, table, dialogs, selection, and notifications. |
+| `save-game-operations.js` | Shared save discovery, import, backup, restore, move, deletion, and export. Runs with the game adapter and Node without Vortex UI. |
 | `save-game-adapter.js` | Base `SaveGameAdapter` class for discovering, hashing and copying logical saves. |
 | `save-progress-reader.js` | Shared file-content-to-progress pipeline. Accepts a reader and a format-specific extractor. |
 | `save-games-core.js` | Watch Dogs 2 adapter: Ubisoft save roots, numbered `.save` slots, profile paths, and the Watch Dogs 2 save parser. |
 | `save-game-config.js` | Watch Dogs 2 page title, game id, save variants, labels, file extensions, description, and adapter binding. |
 
-For another game, package the shared page, base adapter and progress-reader modules with the extension. Define a child class of `SaveGameAdapter`, then pass an instance as `config.adapter`. Keep filesystem paths, version folder names, slot collision rules, compression/decryption, and save-format parsing in the adapter. Do not add engine checks to the shared page.
+For another game, package the shared page, operations, base adapter and progress-reader modules with the extension. Define a child class of `SaveGameAdapter`, then pass an instance as `config.adapter`. Keep filesystem paths, version folder names, slot collision rules, compression/decryption, and save-format parsing in the adapter. Do not add engine checks to the shared page.
 
 ## Add the page to a game extension
 
-1. Add `save-game-manager.js` and `save-progress-reader.js` to the game extension folder.
+1. Add `save-game-manager.js`, `save-game-operations.js`, `save-game-adapter.js`, and `save-progress-reader.js` to the game extension folder.
 2. Implement the adapter functions listed below for the game's live save locations and Vortex profile directories.
 3. Create a config with the game's id, display name, save variants, and adapter.
 4. Register the page from the extension's `main(context)` after the game is registered:
@@ -80,7 +81,7 @@ Each `versions` entry describes one save variant. Its `id` is carried on table r
 
 ## Adapter contract
 
-The shared page calls these functions. Keep them game-specific and return the same small data shapes:
+The shared page and operation module call these functions. Keep them game-specific and return the same small data shapes:
 
 | Function | Contract |
 | --- | --- |
@@ -95,11 +96,12 @@ The shared page calls these functions. Keep them game-specific and return the sa
 | `listProfileSaves(folderPath)` | Lists logical saves in profile storage. The base class delegates to `listSaves`. Override for nested backup layouts. |
 | `removeSaveUnit(save)` | Removes the members of the logical save. The base class leaves unrelated files and folders in place. |
 | `planLiveRestore` and `restoreLiveSaves` | Optional pair for games with restricted live slots. An adapter may also provide `restoreLiveSaveBatch` to commit multiple destinations together. |
+| `getLegacyRestorePrompt(save)` | Optional. Returns `{ choices, message }` when the user must choose an original slot, or `undefined` when no choice is needed. The page translates the adapter-provided message and shows the slot names as actions. |
 | `readProgress(path, save)` | Optional. Reads and extracts structured progress for the table column. Return `undefined` when the format is unknown or unreadable. |
 
 The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific backup layout. Watch Dogs 2 stores original slot names in separate snapshots.
 
-The page passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Implement `copySaveUnit` for multipart exports.
+The operation module passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Implement `copySaveUnit` for multipart exports.
 
 Export uses `<version>/<source-kind>-<selection-index>/<original filename>` inside the export folder. Archive that folder to re-import saves with the original filenames and companion files intact.
 
