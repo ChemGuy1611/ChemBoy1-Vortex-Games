@@ -22,66 +22,22 @@ For another game, package the shared page, operations, base adapter, manifest, f
 ## Add the page to a game extension
 
 1. Add `save-game-manager.js`, `save-game-operations.js`, `save-game-adapter.js`, `save-game-manifest.js`, `save-file-transaction.js`, and `save-progress-reader.js` to the game extension folder.
-2. Implement the adapter functions listed below for the game's live save locations and Vortex profile directories.
-3. Create a config with the game's id, display name, save variants, and adapter.
-4. Register the page from the extension's `main(context)` after the game is registered:
+2. Implement the child adapter for the game's save locations and file format. Use [the Watch Dogs 2 adapter](../game-watchdogs2/save-games-core.js) as the working example.
+3. Define the game ID, display strings, save variants, allowed import extensions, and adapter instance. See [the Watch Dogs 2 page configuration](../game-watchdogs2/save-game-config.js) for the full configuration.
+4. Register the page after registering the game, as in [the Watch Dogs 2 entry point](../game-watchdogs2/index.js).
 
 ```js
-const { registerSaveGamePage } = require('./save-game-manager.js');
-const saveGameConfig = require('./save-game-config.js');
-
-function main(context) {
-  registerGame(context);
-  registerSaveGamePage(context, saveGameConfig);
-  return true;
-}
+applyGame(context, spec);
+registerSaveGamePage(context, saveGameConfig);
 ```
-
-`gameId` must match the id passed to `context.registerGame`. The page uses it to filter Vortex profiles and mods and to show the page only for that game. `pageId` must be unique within the Vortex installation.
 
 ## Page configuration
 
-`save-game-config.js` keeps per-game values out of the shared component:
+`gameId` must match the ID used to register the game. The page uses it to filter Vortex profiles and mods and to show the page for the active game. Use a unique `pageId` for the page.
 
-```js
-module.exports = {
-  gameId: 'examplegame',
-  gameName: 'Example Game',
-  pageId: 'examplegame-savegames',
-  menuTitle: 'Save games',
-  pageTitle: 'Saves',
-  description: 'Shows local saves, profile backups, and saves installed by mods.',
-  icon: 'savegame',
-  priority: 50,
-  defaultVersionId: 'standard',
-  saveExtension: '.sav',
-  importExtensions: ['sav', 'zip'],
-  importTempFolder: 'examplegame-save-import',
-  liveSourceName: 'Local saves',
-  addLocationTitle: 'Add a folder containing Example Game saves',
-  noLocationsMessage: 'No save locations were found. Add a folder containing save files.',
-  versions: [
-    { id: 'standard', folder: '', label: 'Standard edition' },
-    { id: 'remaster', folder: 'Remaster', label: 'Remastered edition' },
-  ],
-  adapter: {
-    getSaveRoot,
-    listManagedAccounts,
-    getProfileSavePath,
-    listSaves,
-    listProfileSaves,
-    collectSaveFiles,
-    copyUniqueSaves,
-    removeSaveUnit,
-    addManagedAccount,
-    forgetManagedAccount,
-    readProgress,
-  },
-  formatProgress,
-};
-```
+Each `versions` entry contains an `id`, a display `label`, and an optional `folder`. Watch Dogs 2 defines `2688` for Ubisoft Connect and Epic cloud, and `3619` for Steam via Ubisoft Connect. The adapter receives the ID as `versionId` when resolving a Vortex profile path. For a live location that contains several versions, the page uses `folder` as the subdirectory, defaulting to the version ID. Use `folder: ''` if that version stores saves in the location root. A single-version game can provide one entry.
 
-Each `versions` entry describes one save variant. Its `id` is carried on table rows as `versionId` and passed to `getProfileSavePath`; `folder` is the subfolder inside a multi-version live location. Use `folder: ''` when that version stores saves directly in the location. A single-version game can provide one entry.
+`adapter` accepts a `SaveGameAdapter` subclass instance or an object that implements the required methods below.
 
 ## Adapter contract
 
@@ -120,28 +76,13 @@ The page maps the three source groups to common actions: live saves can be backe
 
 ## Reading progress from save content
 
-The shared reader separates file access from format parsing. `createSaveProgressReader` takes an optional `readContent(path, save)` function and a required `extractProgress(content, path, save)` function:
+The [Watch Dogs 2 adapter](../game-watchdogs2/save-games-core.js) passes its binary parser to the shared reader:
 
 ```js
-const { createSaveProgressReader } = require('./save-progress-reader.js');
-
-const readProgress = createSaveProgressReader({
-  readContent: filePath => fs.promises.readFile(filePath),
-  extractProgress: content => {
-    const parsed = JSON.parse(content.toString('utf8'));
-    return { chapter: parsed.chapter, playTime: parsed.playTime };
-  },
-});
-
-function formatProgress(progress) {
-  if (!progress) return '—';
-  return `Chapter ${progress.chapter} · ${progress.playTime}`;
-}
+const readSaveProgress = createSaveProgressReader({ extractProgress: parseSaveProgress });
 ```
 
-Replace `readContent` for compressed, encrypted, database-backed, or multi-file saves. The extractor returns data for one game's format; `formatProgress(progress, t)` turns that data into the localized string shown in the Progress column. The shared page does not parse save bytes or assume Unity, Unreal, Disrupt, or another engine.
-
-The Watch Dogs 2 adapter uses this pipeline to read the binary `.save` file and extract its embedded JSON records. Other games can return a chapter name, quest id, completion percentage, character level, or any concise value suitable for a table cell.
+The [shared reader](../game-watchdogs2/save-progress-reader.js) loads the save and passes the content to `extractProgress(content, path, save)`. Pass a custom `readContent(path, save)` for a compressed, encrypted, database-backed, or multi-file format. An optional `formatProgress(progress, t)` in the page configuration turns the result into text for the Progress column, such as a quest name, completion percentage, or play time.
 
 ## Vortex page behavior
 
