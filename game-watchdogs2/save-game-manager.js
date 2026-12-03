@@ -361,10 +361,7 @@ function SaveGamesPage(props) {
     {
       icon: 'refresh',
       title: 'Refresh saves',
-      action: () => {
-        operations.clearScanCache();
-        return refresh();
-      },
+      action: () => refresh(),
       condition: () => busy ? t('Wait for the current save operation to finish') : true,
       position: 20,
       options: { namespace: api.NAMESPACE },

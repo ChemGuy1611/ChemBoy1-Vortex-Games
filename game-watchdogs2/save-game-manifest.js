@@ -39,12 +39,14 @@ async function writeSaveManifest(folder, saves) {
   await fs.writeFile(path.join(folder, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
 }
 
-async function readSaveManifest(folder) {
+async function readSaveManifest(folder, observe) {
   const file = path.join(folder, MANIFEST_NAME);
   const entries = new Map();
   let manifest;
   try {
-    if (!(await fs.lstat(file)).isFile()) return entries;
+    const stat = await fs.lstat(file);
+    if (!stat.isFile()) return entries;
+    if (observe !== undefined) await observe(file, stat);
     manifest = JSON.parse(await fs.readFile(file, 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof SyntaxError) return entries;
@@ -58,7 +60,7 @@ async function readSaveManifest(folder) {
   return entries;
 }
 
-async function applySaveManifests(root, saves) {
+async function applySaveManifests(root, saves, observe) {
   const rootPath = path.resolve(root);
   const manifests = new Map();
   const result = [];
@@ -69,7 +71,7 @@ async function applySaveManifests(root, saves) {
     if (isRelativeSavePath(portablePath(relative))) {
       let folder = path.dirname(file);
       while (true) {
-        if (!manifests.has(folder)) manifests.set(folder, await readSaveManifest(folder));
+        if (!manifests.has(folder)) manifests.set(folder, await readSaveManifest(folder, observe));
         metadata = manifests.get(folder).get(portablePath(path.relative(folder, file)));
         if (metadata !== undefined || path.relative(rootPath, folder) === '') break;
         folder = path.dirname(folder);

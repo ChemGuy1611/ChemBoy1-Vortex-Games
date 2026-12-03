@@ -69,9 +69,10 @@ function createSaveGameOperations(config, userDataPath) {
     for (const [modId, { mod, installPath }] of Object.entries(mods)) {
       if (installPath === undefined) continue;
       try {
-        const files = await scanCache.scanMod(modId, mod, installPath, async folder => {
-          const saves = await applySaveManifests(folder, await adapter.collectSaveFiles(folder));
+        const files = await scanCache.scanMod(modId, mod, installPath, async (folder, observe) => {
+          const saves = await applySaveManifests(folder, await adapter.collectSaveFiles(folder, observe), observe);
           for (const item of saves) {
+            await observe(item.path);
             if (item.size === undefined || item.modified === undefined) {
               const stat = await fs.stat(item.path);
               item.size ??= stat.size;
@@ -227,7 +228,6 @@ function createSaveGameOperations(config, userDataPath) {
 
   return {
     scan,
-    clearScanCache: () => scanCache.clear(),
     readLiveSaves,
     readProfileSaves,
     addAccount: selected => adapter.addManagedAccount(userDataPath, adapter.getSaveRoot(), selected),

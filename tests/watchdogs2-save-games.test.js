@@ -176,6 +176,12 @@ test("scan cache keeps the progress reader receiver and invalidates when inputs 
   assert.equal(await cache.readProgress("test.save", { ...save }), 1);
   assert.equal(await cache.readProgress("test.save", { ...save, modified: new Date(6000) }), 2);
 
+  assert.deepEqual(await Promise.all([
+    cache.readProgress("test.save", { ...save, size: 13 }),
+    cache.readProgress("test.save", { ...save, size: 13 }),
+  ]), [3, 3]);
+  assert.equal(await cache.readProgress("another.save", { ...save, size: 13 }), 4);
+
   let scans = 0;
   const scan = async () => ++scans;
   const mod = {};
@@ -185,9 +191,10 @@ test("scan cache keeps the progress reader receiver and invalidates when inputs 
   assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 3);
   cache.forgetRemovedMods({});
   assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 4);
-  cache.clear();
-  assert.equal(await cache.readProgress("test.save", save), 3);
-  assert.equal(await cache.scanMod("test", mod, "moved-staging", scan), 5);
+  assert.deepEqual(await Promise.all([
+    cache.scanMod("test", mod, "another-staging", scan),
+    cache.scanMod("test", mod, "another-staging", scan),
+  ]), [5, 5]);
 });
 
 test("explicitly added version folders stay visible under an ignored parent account", async (t) => {
@@ -419,4 +426,60 @@ test("older snapshots and archives still load without a usable manifest", async 
   }
   assert.equal((await operations.readProfileSaves([{ id: "profile", name: "Profile" }]))
     .filter(save => save.versionId === "3619" && save.slotName === "2.save").length, 3);
+});
+
+test("refresh checks mod metadata and rescans only the installation with changed files", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const liveRoot = path.join(root, "ubisoft");
+  t.mock.method(adapter, "getSaveRoot", () => liveRoot);
+  const scan = t.mock.method(adapter, "collectSaveFiles");
+  const progress = t.mock.method(adapter, "readProgress", async file => fs.readFile(file, "utf8"));
+  const nested = path.join(root, "one", "nested", "2688");
+  const live = await writeSave(path.join(liveRoot, "player", "2688"), "2.save", "live");
+  await writeSave(nested, "2.save", "before");
+  await writeSave(path.join(root, "two"), "4.save", "second");
+  const manifest = await writeSave(path.join(root, "one"), "vortex-save-manifest.json", JSON.stringify({
+    schemaVersion: 1, saves: [{ path: "nested/2688/2.save", versionId: "2688" }],
+  }));
+  const mods = {
+    one: { mod: {}, installPath: path.join(root, "one") },
+    two: { mod: {}, installPath: path.join(root, "two") },
+  };
+  const ops = createSaveGameOperations({ ...config, adapter }, root);
+
+  await ops.scan([], mods);
+  assert.equal(scan.mock.callCount(), 2);
+  assert.equal(progress.mock.callCount(), 3);
+  const unchanged = await ops.scan([], mods);
+  assert.equal(unchanged.saveMods[0].files[0].progress, "before");
+  assert.equal(scan.mock.callCount(), 2);
+  assert.equal(progress.mock.callCount(), 3);
+
+  await fs.writeFile(live, "new live");
+  assert.equal((await ops.scan([], mods)).liveSaves[0].progress, "new live");
+  assert.equal(scan.mock.callCount(), 2);
+  assert.equal(progress.mock.callCount(), 4);
+
+  await writeSave(nested, "2.save", "updated");
+  await writeSave(nested, "3.save", "added");
+  const changed = await ops.scan([], mods);
+  assert.deepEqual(changed.saveMods[0].files.map(save => save.progress), ["updated", "added"]);
+  assert.equal(scan.mock.callCount(), 3);
+  assert.equal(scan.mock.calls[2].arguments[0], mods.one.installPath);
+  assert.equal(progress.mock.callCount(), 6);
+
+  await fs.writeFile(manifest, JSON.stringify({
+    schemaVersion: 1, saves: [{ path: "nested/2688/2.save", versionId: "3619", slotName: "2.save" }],
+  }));
+  const changedManifest = await ops.scan([], mods);
+  assert.equal(changedManifest.saveMods[0].files[0].versionId, "3619");
+  assert.equal(scan.mock.callCount(), 4);
+  assert.equal(progress.mock.callCount(), 6);
+
+  await fs.unlink(path.join(nested, "3.save"));
+  const removed = await ops.scan([], mods);
+  assert.deepEqual(removed.saveMods[0].files.map(save => save.name), ["2.save"]);
+  assert.equal(scan.mock.callCount(), 5);
+  assert.equal(progress.mock.callCount(), 6);
 });

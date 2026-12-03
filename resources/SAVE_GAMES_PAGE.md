@@ -90,7 +90,7 @@ The shared page and operation module call these functions. Keep them game-specif
 | `listManagedAccounts(userDataPath, saveRoot)` | Returns live save locations as `{ path, label, direct }`. `direct` means the location itself contains save files; otherwise the page appends each configured version folder. Persist custom/ignored paths under `userDataPath`. |
 | `getProfileSavePath(userDataPath, profileId, versionId)` | Returns the destination directory for one Vortex profile and save variant. Validate profile ids before joining paths. |
 | `listSaves(folderPath)` | Returns logical saves with `{ name, path, root, members, size, modified }`. `members` contains the real file paths relative to `root`. |
-| `collectSaveFiles(rootPath)` | Recursively finds importable saves and returns complete logical saves. `versionId` identifies the save variant when the adapter can infer it. |
+| `collectSaveFiles(rootPath, observe?)` | Recursively finds importable saves and returns complete logical saves. `versionId` identifies the save variant when the adapter can infer it. A custom scanner can call and await `observe(path, stat?)` for directories and files that affect its results to invalidate cached mod scans when they change. |
 | `copyUniqueSaves(items, destination)` | Copies selected files into a destination and prevents collisions. Returns `{ planned, duplicates }`. The base class checks duplicates and calls `planSaveCopies` for game-specific backup layout. |
 | `addManagedAccount(userDataPath, saveRoot, path)` | Validates and remembers a user-selected live save location. |
 | `forgetManagedAccount(userDataPath, saveRoot, path)` | Removes a remembered location without deleting save files. |
@@ -139,6 +139,6 @@ The Watch Dogs 2 adapter uses this pipeline to read the binary `.save` file and 
 
 ## Vortex page behavior
 
-The page reloads when the active profile, profile list, or installed mods change. Progress is cached by file path, size, and modification time. Installed mod scans are reused while their mod records and staging paths are unchanged. **Refresh** clears both caches and scans again.
+The page reloads when the active profile, profile list, or installed mods change. Progress is cached by file path, size, and modification time. Automatic reloads and **Refresh** both reuse cached progress and mod discovery. The base scanner checks metadata for previously visited directories, known saves and companion files, and manifests. A changed installation record, staging path, or tracked path triggers a new scan of that installation.
 
 `registerSaveGamePage` registers a per-game main page with a unique id and visibility predicate. The shared page uses the Vortex React singleton, `Table`, the active Vortex profile, and `selectors.getModInstallPath` to find profile saves and mod-installed files. Do not add React to an extension archive; follow [VORTEX_REACT_PAGES.md](VORTEX_REACT_PAGES.md) for Vortex's runtime module resolution and `registerMainPage` options.

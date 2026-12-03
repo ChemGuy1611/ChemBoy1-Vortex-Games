@@ -82,13 +82,18 @@ class SaveGameAdapter {
     return undefined;
   }
 
-  async listSaves(folder) {
+  async listSaves(folder, observe) {
     const entries = await listDirectory(folder);
     const units = await this.identifySaves(folder, entries);
     const results = [];
     for (const unit of units) {
       if (!unit.members?.length) continue;
-      const stats = await Promise.all(unit.members.map(member => fs.lstat(resolveMember(folder, member))));
+      const stats = await Promise.all(unit.members.map(async member => {
+        const file = resolveMember(folder, member);
+        const stat = await fs.lstat(file);
+        if (observe !== undefined) await observe(file, stat);
+        return stat;
+      }));
       if (stats.some(stat => !stat.isFile())) continue;
       results.push({
         ...unit,
@@ -101,10 +106,23 @@ class SaveGameAdapter {
     return results.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
-  async collectSaveFiles(root) {
+  async collectSaveFiles(root, observe) {
     const result = [];
     const visit = async folder => {
-      const units = await this.listSaves(folder);
+      if (observe !== undefined) await observe(folder);
+      const units = await this.listSaves(folder, observe);
+      if (observe !== undefined) {
+        const directory = path.resolve(folder);
+        for (const unit of units) {
+          for (const member of unit.members) {
+            let parent = path.dirname(path.resolve(resolveMember(folder, member)));
+            while (parent !== directory) {
+              await observe(parent);
+              parent = path.dirname(parent);
+            }
+          }
+        }
+      }
       result.push(...units.map(unit => ({ ...unit, versionId: this.getSaveVersion(unit, root) })));
       const claimed = new Set(units.flatMap(unit => unit.members
         .filter(member => /[\\/]/.test(member)).map(member => member.split(/[\\/]/)[0])));
@@ -239,10 +257,29 @@ async function exportSaveUnits(copySaveUnit, saves, destination) {
   await writeSaveManifest(destination, entries);
 }
 
+function scanStamp(stat) {
+  return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+}
+
+async function readScanStamp(file) {
+  try {
+    return scanStamp(await fs.stat(file));
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+    throw error;
+  }
+}
+
+async function scanIsCurrent(observed) {
+  for (const [file, stamp] of observed) {
+    if (await readScanStamp(file) !== stamp) return false;
+  }
+  return true;
+}
+
 function createSaveScanCache(readProgress) {
   const progress = new Map();
   const mods = new Map();
-  let generation = 0;
 
   return {
     async readProgress(filePath, save) {
@@ -253,30 +290,51 @@ function createSaveScanCache(readProgress) {
       }
       const cached = progress.get(filePath);
       if (cached?.modified === modified && cached.size === save.size) return cached.value;
-      const started = generation;
-      const value = await readProgress(filePath, save);
-      if (started === generation) progress.set(filePath, { modified, size: save.size, value });
+
+      const value = Promise.resolve().then(() => readProgress(filePath, save));
+      const entry = { modified, size: save.size, value };
+      progress.set(filePath, entry);
       if (progress.size > 2048) progress.delete(progress.keys().next().value);
-      return value;
+      try {
+        return await value;
+      } catch (error) {
+        if (progress.get(filePath) === entry) progress.delete(filePath);
+        throw error;
+      }
     },
 
     async scanMod(id, mod, installPath, scan) {
-      const cached = mods.get(id);
-      if (cached?.mod === mod && cached.installPath === installPath) return cached.files;
-      const started = generation;
-      const files = await scan(installPath);
-      if (started === generation) mods.set(id, { mod, installPath, files });
-      return files;
+      const previous = mods.get(id);
+      const sameInstall = previous?.mod === mod && previous.installPath === installPath;
+      if (sameInstall && previous.pending !== undefined) return previous.pending;
+
+      const entry = { mod, installPath, snapshot: sameInstall ? previous.snapshot : undefined };
+      entry.pending = (async () => {
+        if (entry.snapshot !== undefined && await scanIsCurrent(entry.snapshot.observed)) {
+          return entry.snapshot.files;
+        }
+
+        const observed = new Map();
+        const observe = async (file, stat) => {
+          if (!observed.has(file)) {
+            observed.set(file, stat === undefined ? await readScanStamp(file) : scanStamp(stat));
+          }
+        };
+        await observe(installPath);
+        const files = await scan(installPath, observe);
+        entry.snapshot = { files, observed };
+        return files;
+      })();
+      mods.set(id, entry);
+      try {
+        return await entry.pending;
+      } finally {
+        entry.pending = undefined;
+      }
     },
 
     forgetRemovedMods(installedMods) {
-      for (const id of mods.keys()) if (installedMods[id] === undefined) mods.delete(id);
-    },
-
-    clear() {
-      generation += 1;
-      progress.clear();
-      mods.clear();
+      for (const id of mods.keys()) if (installedMods[id]?.installPath === undefined) mods.delete(id);
     },
   };
 }
