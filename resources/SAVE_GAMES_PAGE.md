@@ -81,7 +81,7 @@ Each `versions` entry describes one save variant. Its `id` is carried on table r
 
 ## Adapter contract
 
-The shared page and operation module call these functions. Keep them game-specific and return the same small data shapes:
+The shared page and operation module call these functions. Keep them game-specific and return the same small data shapes. The operation module resolves capabilities when it is created and binds the hooks to the adapter instance, so prototype methods can use `this`. The available capabilities cover progress reading, copying a logical save for export, and restricted live restore.
 
 | Function | Contract |
 | --- | --- |
@@ -95,13 +95,13 @@ The shared page and operation module call these functions. Keep them game-specif
 | `forgetManagedAccount(userDataPath, saveRoot, path)` | Removes a remembered location without deleting save files. |
 | `listProfileSaves(folderPath)` | Lists logical saves in profile storage. The base class delegates to `listSaves`. Override for nested backup layouts. |
 | `removeSaveUnit(save)` | Removes the members of the logical save. The base class leaves unrelated files and folders in place. |
-| `planLiveRestore` and `restoreLiveSaves` | Optional pair for games with restricted live slots. An adapter may also provide `restoreLiveSaveBatch` to commit multiple destinations together. |
+| `planLiveRestore` and `restoreLiveSaves` | Both enable restricted live restore. An adapter may also provide `restoreLiveSaveBatch` to commit multiple destinations together. Without live restore support, the operation module copies saves through `copyUniqueSaves`. |
 | `getLegacyRestorePrompt(save)` | Optional. Returns `{ choices, message }` when the user must choose an original slot, or `undefined` when no choice is needed. The page translates the adapter-provided message and shows the slot names as actions. |
 | `readProgress(path, save)` | Optional. Reads and extracts structured progress for the table column. Return `undefined` when the format is unknown or unreadable. |
 
 The base class calls `identifySaves(folder, entries)` on the child class. Return one `{ name, members }` per logical save, with each member path relative to the scanned folder. A save can have one member, several companion files, or members inside a slot folder. Override `getSaveVersion(save, scanRoot)` for archive paths that identify a store or edition, and `planSaveCopies(items, existingNames)` for game-specific backup layout. Watch Dogs 2 stores original slot names in separate snapshots.
 
-The operation module passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Implement `copySaveUnit` for multipart exports.
+The operation module passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Exports use the base member-aware `copySaveUnit` by default. Override it if the game requires custom export behavior.
 
 Export uses `<version>/<source-kind>-<selection-index>/<original filename>` inside the export folder. Archive that folder to re-import saves with the original filenames and companion files intact.
 

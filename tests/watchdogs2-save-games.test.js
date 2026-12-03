@@ -5,7 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { SaveGameAdapter, createSaveScanCache } = require("../game-watchdogs2/save-game-adapter.js");
+const { SaveGameAdapter, createSaveScanCache, resolveSaveGameCapabilities } = require("../game-watchdogs2/save-game-adapter.js");
 const { createSaveGameOperations } = require("../game-watchdogs2/save-game-operations.js");
 const config = require("../game-watchdogs2/save-game-config.js");
 const { WatchDogs2SaveAdapter } = require("../game-watchdogs2/save-games-core.js");
@@ -153,11 +153,13 @@ test("removal deletes complete companion-file and folder saves and preserves unr
 });
 
 test("scan cache keeps the progress reader receiver and invalidates when inputs change", async () => {
-  const adapter = {
-    reads: 0,
-    readProgress() { return ++this.reads; },
-  };
-  const cache = createSaveScanCache(adapter);
+  class ProgressAdapter extends SaveGameAdapter {
+    #reads = 0;
+
+    readProgress() { return ++this.#reads; }
+  }
+  const { readProgress } = resolveSaveGameCapabilities(new ProgressAdapter());
+  const cache = createSaveScanCache(readProgress);
   const save = { size: 12, modified: new Date(5000) };
   assert.equal(await cache.readProgress("test.save", save), 1);
   assert.equal(await cache.readProgress("test.save", { ...save }), 1);
@@ -274,4 +276,66 @@ test("discovery combines live, profile, and installed mod saves without Vortex",
   assert.deepEqual(result.profileSaves.map(({ profileId, name }) => [profileId, name]), [["profile", "3.save"]]);
   assert.equal(result.saveMods[0].name, "Save mod");
   assert.deepEqual(result.saveMods[0].files.map(({ path, versionId }) => [path, versionId]), [[modPath, "3619"]]);
+});
+
+test("an adapter without optional hooks can export companion files through the default copier", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = {};
+  const { liveRestore, readProgress } = resolveSaveGameCapabilities(adapter);
+  assert.equal(liveRestore, undefined);
+  assert.equal(readProgress, undefined);
+  assert.equal(await createSaveScanCache(readProgress).readProgress("test.save", {}), undefined);
+  const source = path.join(root, "source");
+  const savePath = await writeSave(source, "slot.sav", "save");
+  await writeSave(source, "slot.png", "thumbnail");
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+  const destination = await operations.exportSaves([{
+    kind: "profile",
+    versionId: "2688",
+    name: "slot.sav",
+    path: savePath,
+    root: source,
+    members: ["slot.sav", "slot.png"],
+  }], root);
+  const exportFolder = path.join(destination, "2688", "profile-1");
+  assert.equal(await fs.readFile(path.join(exportFolder, "slot.sav"), "utf8"), "save");
+  assert.equal(await fs.readFile(path.join(exportFolder, "slot.png"), "utf8"), "thumbnail");
+});
+
+test("incomplete live restore hooks fail capability resolution", () => {
+  class IncompleteRestoreAdapter extends SaveGameAdapter {
+    planLiveRestore() {}
+  }
+  assert.throws(() => resolveSaveGameCapabilities(new IncompleteRestoreAdapter()), /requires both/);
+});
+
+test("restricted restore without a batch hook or slot prompt keeps the adapter receiver", async (t) => {
+  const root = await makeFixture(t);
+  class RestrictedAdapter extends SaveGameAdapter {
+    #planned = [];
+    planLiveRestore(saves, directory) {
+      this.#planned = saves;
+      assert.equal(directory, path.join(root, "2688"));
+      return saves;
+    }
+    restoreLiveSaves(plans, directory, backupDirectory) {
+      assert.equal(plans, this.#planned);
+      assert.equal(directory, path.join(root, "2688"));
+      assert.equal(backupDirectory, path.join(root, "profile", "2688"));
+      return { planned: plans, duplicates: 0 };
+    }
+    getProfileSavePath(data, profile, version) {
+      return path.join(data, profile, version);
+    }
+  }
+  const adapter = new RestrictedAdapter();
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+  const plan = await operations.prepareRestore(
+    [{ name: "2.save", versionId: "2688" }],
+    { path: root },
+    "profile",
+    () => assert.fail("This adapter supplies no slot prompt"),
+  );
+  assert.equal(operations.requiresRestoreBackup, true);
+  assert.deepEqual(await operations.restore(plan), { imported: 1, duplicates: 0 });
 });

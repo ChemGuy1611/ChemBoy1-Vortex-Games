@@ -180,6 +180,31 @@ class SaveGameAdapter {
   }
 }
 
+function bindAdapterMethod(adapter, name) {
+  const method = adapter[name];
+  return typeof method === 'function' ? method.bind(adapter) : undefined;
+}
+
+function resolveSaveGameCapabilities(adapter) {
+  const readProgress = bindAdapterMethod(adapter, 'readProgress');
+  const copySaveUnit = bindAdapterMethod(adapter, 'copySaveUnit') ?? SaveGameAdapter.prototype.copySaveUnit;
+  const plan = bindAdapterMethod(adapter, 'planLiveRestore');
+  const restore = bindAdapterMethod(adapter, 'restoreLiveSaves');
+  const restoreBatch = bindAdapterMethod(adapter, 'restoreLiveSaveBatch');
+  const getPrompt = bindAdapterMethod(adapter, 'getLegacyRestorePrompt');
+  if ((plan === undefined || restore === undefined)
+      && [plan, restore, restoreBatch, getPrompt].some(method => method !== undefined)) {
+    throw new Error('Live restore requires both planLiveRestore and restoreLiveSaves.');
+  }
+  const liveRestore = plan === undefined ? undefined : {
+    plan,
+    restore,
+    restoreBatch,
+    getPrompt: getPrompt ?? (() => undefined),
+  };
+  return { readProgress, copySaveUnit, liveRestore };
+}
+
 /** @param {SaveLocation} location */
 function resolveLiveSaveFolder(location, version) {
   return location.direct ? location.path : path.join(location.path, version.folder ?? version.id);
@@ -198,37 +223,32 @@ function groupSaveUnits(saves, versionIds, defaultVersionId) {
   return groups;
 }
 
-async function exportSaveUnits(adapter, saves, destination) {
+async function exportSaveUnits(copySaveUnit, saves, destination) {
   for (const [index, save] of saves.entries()) {
     const versionId = save.versionId ?? save.gameId;
     const version = typeof versionId === 'string' && /^[a-z0-9_-]+$/i.test(versionId) ? versionId : 'unknown-version';
     const source = typeof save.kind === 'string' && /^[a-z]+$/i.test(save.kind) ? save.kind : 'save';
     const folder = path.join(destination, version, `${source}-${index + 1}`);
-    if (typeof adapter.copySaveUnit === 'function') {
-      await adapter.copySaveUnit(save, folder);
-    } else {
-      await fs.mkdir(folder, { recursive: true });
-      await fs.copyFile(save.path, resolveMember(folder, save.name), constants.COPYFILE_EXCL);
-    }
+    await copySaveUnit(save, folder);
   }
 }
 
-function createSaveScanCache(adapter) {
+function createSaveScanCache(readProgress) {
   const progress = new Map();
   const mods = new Map();
   let generation = 0;
 
   return {
     async readProgress(filePath, save) {
-      if (typeof adapter.readProgress !== 'function') return undefined;
+      if (readProgress === undefined) return undefined;
       const modified = +save.modified;
       if (!Number.isFinite(modified) || !Number.isFinite(save.size)) {
-        return adapter.readProgress(filePath, save);
+        return readProgress(filePath, save);
       }
       const cached = progress.get(filePath);
       if (cached?.modified === modified && cached.size === save.size) return cached.value;
       const started = generation;
-      const value = await adapter.readProgress(filePath, save);
+      const value = await readProgress(filePath, save);
       if (started === generation) progress.set(filePath, { modified, size: save.size, value });
       if (progress.size > 2048) progress.delete(progress.keys().next().value);
       return value;
@@ -255,4 +275,11 @@ function createSaveScanCache(adapter) {
   };
 }
 
-module.exports = { SaveGameAdapter, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache };
+module.exports = {
+  SaveGameAdapter,
+  resolveSaveGameCapabilities,
+  resolveLiveSaveFolder,
+  groupSaveUnits,
+  exportSaveUnits,
+  createSaveScanCache,
+};

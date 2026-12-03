@@ -2,7 +2,9 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache } = require('./save-game-adapter.js');
+const {
+  resolveSaveGameCapabilities, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache,
+} = require('./save-game-adapter.js');
 
 function createSaveGameOperations(config, userDataPath) {
   const { adapter, gameId, gameName, versions } = config;
@@ -10,8 +12,8 @@ function createSaveGameOperations(config, userDataPath) {
   const versionsById = new Map(versions.map(version => [version.id, version]));
   const defaultVersionId = config.defaultVersionId || versionIds[0];
   const saveExtension = config.saveExtension || '.save';
-  const scanCache = createSaveScanCache(adapter);
-  const planRestore = typeof adapter.planLiveRestore === 'function' && typeof adapter.restoreLiveSaves === 'function';
+  const { readProgress, copySaveUnit, liveRestore } = resolveSaveGameCapabilities(adapter);
+  const scanCache = createSaveScanCache(readProgress);
   const profilePathFor = (profileId, versionId) => adapter.getProfileSavePath(userDataPath, profileId, versionId);
   const directVersionFor = account => path.resolve(account.path).split(/[\\/]/).find(id => versionIds.includes(id));
 
@@ -146,7 +148,7 @@ function createSaveGameOperations(config, userDataPath) {
   };
 
   const prepareRestore = async (rows, account, profileId, chooseSlot) => {
-    if (planRestore && profileId === undefined) throw new Error('A profile is required for restore backups.');
+    if (liveRestore !== undefined && profileId === undefined) throw new Error('A profile is required for restore backups.');
     const groups = groupSaveUnits(rows, versionIds, defaultVersionId);
     const destinations = [];
     const directoryKeys = new Set();
@@ -165,7 +167,7 @@ function createSaveGameOperations(config, userDataPath) {
       directoryKeys.add(directoryKey);
       const chosenSaves = [];
       for (const save of imports) {
-        const prompt = planRestore ? adapter.getLegacyRestorePrompt?.(save) : undefined;
+        const prompt = liveRestore?.getPrompt(save);
         if (prompt === undefined) {
           chosenSaves.push(save);
           continue;
@@ -174,7 +176,7 @@ function createSaveGameOperations(config, userDataPath) {
         if (!prompt.choices.includes(target)) return;
         chosenSaves.push({ ...save, restoreTargetName: target });
       }
-      const plan = planRestore ? await adapter.planLiveRestore(chosenSaves, directory) : undefined;
+      const plan = await liveRestore?.plan(chosenSaves, directory);
       destinations.push({ version, imports, directory, plan });
     }
 
@@ -182,8 +184,8 @@ function createSaveGameOperations(config, userDataPath) {
   };
 
   const restore = async ({ destinations, profileId }) => {
-    if (planRestore && typeof adapter.restoreLiveSaveBatch === 'function') {
-      const result = await adapter.restoreLiveSaveBatch(destinations.map(({ version, directory, plan }) => ({
+    if (liveRestore?.restoreBatch !== undefined) {
+      const result = await liveRestore.restoreBatch(destinations.map(({ version, directory, plan }) => ({
         plans: plan,
         destination: directory,
         backupDirectory: profilePathFor(profileId, version),
@@ -193,8 +195,8 @@ function createSaveGameOperations(config, userDataPath) {
     let imported = 0;
     let duplicates = 0;
     for (const { version, imports, directory, plan } of destinations) {
-      const result = planRestore
-        ? await adapter.restoreLiveSaves(plan, directory, profilePathFor(profileId, version))
+      const result = liveRestore !== undefined
+        ? await liveRestore.restore(plan, directory, profilePathFor(profileId, version))
         : await adapter.copyUniqueSaves(imports, directory);
       imported += result.planned.length;
       duplicates += result.duplicates;
@@ -217,7 +219,7 @@ function createSaveGameOperations(config, userDataPath) {
     await fs.mkdir(exportRoot, { recursive: true });
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const destination = await fs.mkdtemp(path.join(exportRoot, timestamp + '-'));
-    await exportSaveUnits(adapter, rows, destination);
+    await exportSaveUnits(copySaveUnit, rows, destination);
     return destination;
   };
 
@@ -230,7 +232,7 @@ function createSaveGameOperations(config, userDataPath) {
     forgetAccount: selected => adapter.forgetManagedAccount(userDataPath, adapter.getSaveRoot(), selected),
     copyToProfile,
     importFromPath,
-    requiresRestoreBackup: planRestore,
+    requiresRestoreBackup: liveRestore !== undefined,
     prepareRestore,
     restore,
     removeSaves,
