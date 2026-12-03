@@ -95,7 +95,7 @@ const VERSION_FILE = path.join("Version.info"); // LIKELY to change - usually .t
 let VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
 const hasVersionFile = false; //set to true if there is a version file that contains the game version number
 const VER_IDX = 3; //index of the version number in the version file
-const VER_SPLIT = " "; //split character for the version file - typically a space
+const VER_SPLIT = " "; //split character for the version file - typically a space " "
 
 const DATA_LOCATION = LOCALLOW; //DOCUMENTS or LOCALLOW
 const DEV_REGSTRING = "XXX"; //developer name

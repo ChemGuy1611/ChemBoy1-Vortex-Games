@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.1] - 2026-12-03
+
+- Fixed: game version is now read correctly from the game's version.txt file
+
 ## [1.1.0] - 2026-12-01
 
 - Added: installer and mod type for DoW4 ModKit content packs, deployed to BepInEx/plugins/DoW4.ModKit.Packs

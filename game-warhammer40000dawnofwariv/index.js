@@ -2,8 +2,8 @@
 Name: Warhammer 40,000: Dawn of War IV Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.1.0
-Date: 2026-12-01
+Version: 1.1.1
+Date: 2026-12-03
 Notes:
 -
 //////////////////////////////////////////*/
@@ -95,8 +95,7 @@ const ROOT_FOLDERS = [DATA_FOLDER_DEFAULT, DATA_FOLDER_ALT];
 const VERSION_FILE = "version.txt"; //!In literal root, NOT in DawnofWar4 subfolder
 const VERSION_FILE_PATH = VERSION_FILE;
 const hasVersionFile = true; //set to true if there is a version file that contains the game version number
-const VER_IDX = 3; //index of the version number in the version.txt file
-const VER_SPLIT = " "; //split character for the version.txt file - typically a space
+const VER_PATTERN = /^\d+\.\d+.*$/; //the whole first line of version.txt is the version, build timestamp included, i.e. "6984.118777.2026-12-02T13-02-13"
 
 const DATA_LOCATION = DOCUMENTS; //DOCUMENTS or LOCALAPPDATA
 const DEV_REGSTRING = ""; //developer name
@@ -2431,12 +2430,17 @@ async function deleteFiles(gamePath, relPaths) {
 }
 
 async function readVersionFile(gamePath) {
-  //per-game override: text file (usually Version.info) that already carries the real game version
+  //per-game override: only the first line of version.txt carries the version (the second is the branch name)
   const versionFilePath = path.join(gamePath, VERSION_FILE_PATH);
   try {
     const data = await fsp.readFile(versionFilePath, { encoding: "utf8" });
-    const segments = data.split(VER_SPLIT); //space is usually the split for Version.info files
-    return segments[VER_IDX];
+    const firstLine = data.split(/\r?\n/)[0].trim();
+    const match = firstLine.match(VER_PATTERN);
+    if (!match) {
+      log("warn", `Could not parse game version from first line of ${VERSION_FILE}: "${firstLine}"`);
+      return undefined;
+    }
+    return match[0];
   } catch (err) {
     log("warn", `Could not read ${VERSION_FILE} file to get game version: ${err}`);
     return undefined;
