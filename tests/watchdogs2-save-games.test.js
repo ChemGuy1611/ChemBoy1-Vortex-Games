@@ -125,6 +125,17 @@ test("repeat backups keep original slot names in separate snapshots", async (t) 
   assert.equal(ids.size, 2);
   for (const id of ids) {
     const slots = snapshots.filter(save => save.snapshotId === id);
+    const manifest = JSON.parse(await fs.readFile(path.join(destination, id, "vortex-save-manifest.json"), "utf8"));
+    assert.deepEqual(manifest, {
+      schemaVersion: 1,
+      saves: ["1.save", "2.save"].map((slotName) => ({
+        path: "set-1/" + slotName,
+        slotName,
+        versionId: "2688",
+        snapshotId: id,
+      })),
+    });
+    assert.deepEqual(slots.map(({ slotName, versionId }) => [slotName, versionId]), [["1.save", "2688"], ["2.save", "2688"]]);
     const plan = await adapter.planLiveRestore(slots, source);
     assert.deepEqual(plan.map(entry => entry.targetName), ["1.save", "2.save"]);
   }
@@ -266,6 +277,10 @@ test("discovery combines live, profile, and installed mod saves without Vortex",
   await writeSave(adapter.getProfileSavePath(root, "profile", "2688"), "3.save", "backup");
   const modRoot = path.join(root, "mod");
   const modPath = await writeSave(path.join(modRoot, "3619"), "4.save", "mod");
+  await writeSave(modRoot, "vortex-save-manifest.json", JSON.stringify({
+    schemaVersion: 1,
+    saves: [{ path: "3619/4.save", versionId: "2688", slotName: "4.save" }],
+  }));
   const operations = createSaveGameOperations({ ...config, adapter }, root);
 
   const result = await operations.scan([{ id: "profile", name: "Profile" }], {
@@ -275,7 +290,7 @@ test("discovery combines live, profile, and installed mod saves without Vortex",
   assert.deepEqual(result.liveSaves.map(({ accountPath, name }) => [accountPath, name]), [[account, "2.save"]]);
   assert.deepEqual(result.profileSaves.map(({ profileId, name }) => [profileId, name]), [["profile", "3.save"]]);
   assert.equal(result.saveMods[0].name, "Save mod");
-  assert.deepEqual(result.saveMods[0].files.map(({ path, versionId }) => [path, versionId]), [[modPath, "3619"]]);
+  assert.deepEqual(result.saveMods[0].files.map(({ path, versionId, slotName }) => [path, versionId, slotName]), [[modPath, "2688", "4.save"]]);
 });
 
 test("an adapter without optional hooks can export companion files through the default copier", async (t) => {
@@ -338,4 +353,70 @@ test("restricted restore without a batch hook or slot prompt keeps the adapter r
   );
   assert.equal(operations.requiresRestoreBackup, true);
   assert.deepEqual(await operations.restore(plan), { imported: 1, duplicates: 0 });
+});
+
+test("exported manifests round-trip version and slot identity through a wrapped archive", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+  const rows = await Promise.all(["2688", "3619"].map(async (versionId) => ({
+    name: "5.save",
+    slotName: "2.save",
+    path: await writeSave(path.join(root, versionId), "5.save", versionId),
+    kind: "profile",
+    versionId,
+  })));
+  const exported = await operations.exportSaves(rows, root);
+  const manifest = JSON.parse(await fs.readFile(path.join(exported, "vortex-save-manifest.json"), "utf8"));
+  assert.deepEqual(manifest.saves, rows.map(({ versionId, slotName }, index) => ({
+    path: versionId + "/profile-" + (index + 1) + "/5.save",
+    versionId,
+    slotName,
+  })));
+
+  const result = await operations.importFromPath("export.zip", "profile", {
+    extractArchive: (_, destination) => fs.cp(exported, path.join(destination, "3619", "wrapped"), { recursive: true }),
+    chooseVersion: () => assert.fail("Manifest identifies both versions"),
+  });
+  assert.deepEqual(result, { copied: 2, duplicates: 0 });
+  const saves = await operations.readProfileSaves([{ id: "profile", name: "Profile" }]);
+  assert.deepEqual(saves.map(({ versionId, name, slotName }) => [versionId, name, slotName]), [
+    ["2688", "5.save", "2.save"],
+    ["3619", "5.save", "2.save"],
+  ]);
+  assert.deepEqual(await Promise.all(saves.map(save => fs.readFile(save.path, "utf8"))), ["2688", "3619"]);
+  const plan = await operations.prepareRestore(
+    [saves[0]], { path: path.join(root, "live") }, "profile",
+    () => assert.fail("Manifest identifies the playable slot"),
+  );
+  assert.equal(plan.destinations[0].plan[0].targetName, "2.save");
+});
+
+test("older snapshots and archives still load without a usable manifest", async (t) => {
+  const root = await makeFixture(t);
+  const adapter = new WatchDogs2SaveAdapter();
+  const operations = createSaveGameOperations({ ...config, adapter }, root);
+  const profileFolder = adapter.getProfileSavePath(root, "profile", "2688");
+  await writeSave(path.join(profileFolder, "snapshot-old", "set-1"), "5.save", "legacy");
+  const [backup] = await operations.readProfileSaves([{ id: "profile", name: "Profile" }]);
+  assert.equal(backup.name, "5.save");
+  assert.equal(backup.snapshotId, "snapshot-old");
+  assert.deepEqual(adapter.getLegacyRestoreTargets(backup), ["2.save", "3.save", "4.save", "1.save"]);
+
+  for (const manifest of [
+    "{",
+    JSON.stringify({ schemaVersion: 2, saves: [{ path: "3619/2.save", versionId: "2688" }] }),
+    JSON.stringify({ schemaVersion: 1, saves: [{ path: "../3619/2.save", slotName: "1.save", versionId: "2688" }] }),
+  ]) {
+    const result = await operations.importFromPath("older.zip", "profile", {
+      extractArchive: async (_, destination) => {
+        await writeSave(path.join(destination, "3619"), "2.save", manifest);
+        await writeSave(destination, "vortex-save-manifest.json", manifest);
+      },
+      chooseVersion: () => assert.fail("The legacy version folder identifies the save"),
+    });
+    assert.deepEqual(result, { copied: 1, duplicates: 0 });
+  }
+  assert.equal((await operations.readProfileSaves([{ id: "profile", name: "Profile" }]))
+    .filter(save => save.versionId === "3619" && save.slotName === "2.save").length, 3);
 });

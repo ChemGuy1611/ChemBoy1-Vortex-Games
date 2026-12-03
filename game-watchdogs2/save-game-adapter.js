@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const { constants, createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { saveManifestEntry, writeSaveManifest } = require('./save-game-manifest.js');
 
 /**
  * @typedef {object} SaveUnit
@@ -12,6 +13,8 @@ const crypto = require('node:crypto');
  * @property {string} [root] Directory used to resolve member paths.
  * @property {string[]} [members] All files belonging to the save, relative to root.
  * @property {string} [versionId] Game edition or store variant, when known.
+ * @property {string} [slotName] Original save name or slot when recorded in a manifest.
+ * @property {string} [snapshotId] Identifier of the backup snapshot when known.
  * @property {string} [gameId] Legacy adapter field for the save variant.
  * @property {number} [size]
  * @property {Date} [modified]
@@ -224,13 +227,16 @@ function groupSaveUnits(saves, versionIds, defaultVersionId) {
 }
 
 async function exportSaveUnits(copySaveUnit, saves, destination) {
+  const entries = [];
   for (const [index, save] of saves.entries()) {
     const versionId = save.versionId ?? save.gameId;
     const version = typeof versionId === 'string' && /^[a-z0-9_-]+$/i.test(versionId) ? versionId : 'unknown-version';
     const source = typeof save.kind === 'string' && /^[a-z]+$/i.test(save.kind) ? save.kind : 'save';
     const folder = path.join(destination, version, `${source}-${index + 1}`);
     await copySaveUnit(save, folder);
+    entries.push(saveManifestEntry(path.relative(destination, path.join(folder, save.name)), save));
   }
+  await writeSaveManifest(destination, entries);
 }
 
 function createSaveScanCache(readProgress) {

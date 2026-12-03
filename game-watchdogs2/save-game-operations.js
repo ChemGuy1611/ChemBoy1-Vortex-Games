@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { applySaveManifests } = require('./save-game-manifest.js');
 const {
   resolveSaveGameCapabilities, resolveLiveSaveFolder, groupSaveUnits, exportSaveUnits, createSaveScanCache,
 } = require('./save-game-adapter.js');
@@ -51,7 +52,7 @@ function createSaveGameOperations(config, userDataPath) {
           result.push({
             ...save,
             path: filePath,
-            versionId: version.id,
+            versionId: versionIds.includes(save.versionId) ? save.versionId : version.id,
             profileId: profile.id,
             profileName: profile.name,
             progress: await scanCache.readProgress(filePath, save),
@@ -69,7 +70,7 @@ function createSaveGameOperations(config, userDataPath) {
       if (installPath === undefined) continue;
       try {
         const files = await scanCache.scanMod(modId, mod, installPath, async folder => {
-          const saves = await adapter.collectSaveFiles(folder);
+          const saves = await applySaveManifests(folder, await adapter.collectSaveFiles(folder));
           for (const item of saves) {
             if (item.size === undefined || item.modified === undefined) {
               const stat = await fs.stat(item.path);
@@ -107,7 +108,8 @@ function createSaveGameOperations(config, userDataPath) {
     let copied = 0;
     let duplicates = 0;
     for (const [versionId, items] of groups) {
-      const result = await adapter.copyUniqueSaves(items, profilePathFor(profileId, versionId));
+      const versionedSaves = items.map(save => ({ ...save, versionId }));
+      const result = await adapter.copyUniqueSaves(versionedSaves, profilePathFor(profileId, versionId));
       copied += result.planned.length;
       duplicates += result.duplicates;
     }
@@ -128,7 +130,7 @@ function createSaveGameOperations(config, userDataPath) {
         await fs.mkdir(importRoot, { recursive: true });
         temporaryPath = await fs.mkdtemp(path.join(importRoot, 'extract-'));
         await extractArchive(selected, temporaryPath);
-        imports = await adapter.collectSaveFiles(temporaryPath);
+        imports = await applySaveManifests(temporaryPath, await adapter.collectSaveFiles(temporaryPath));
       }
       if (imports.length === 0) return { empty: true };
       if (imports.some(item => !versionIds.includes(item.versionId ?? item.gameId))) {

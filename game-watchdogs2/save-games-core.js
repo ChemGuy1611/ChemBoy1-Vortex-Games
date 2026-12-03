@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { SaveGameAdapter } = require('./save-game-adapter.js');
+const { applySaveManifests, saveManifestEntry, writeSaveManifest } = require('./save-game-manifest.js');
 const { createSaveProgressReader } = require('./save-progress-reader.js');
 const GAME_IDS = ['2688', '3619'];
 const SAVE_NAME = /^\d+\.save$/i;
@@ -276,8 +277,13 @@ async function commitLiveRestore(changes) {
 class WatchDogs2SaveAdapter extends SaveGameAdapter {
   restoringLiveSaves = false;
 
+  getOriginalSlotName(save) {
+    const recorded = save.slotName?.toLowerCase();
+    return [COMPANION_FILE, ...PLAYABLE_SLOTS].includes(recorded) ? recorded : save.name.toLowerCase();
+  }
+
   getLegacyRestoreTargets(save) {
-    return SAVE_NAME.test(save.name) && ![COMPANION_FILE, ...PLAYABLE_SLOTS].includes(save.name.toLowerCase())
+    return SAVE_NAME.test(save.name) && ![COMPANION_FILE, ...PLAYABLE_SLOTS].includes(this.getOriginalSlotName(save))
       ? [...PLAYABLE_SLOTS, COMPANION_FILE]
       : [];
   }
@@ -297,7 +303,7 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     const plans = saves.map(save => {
       if (!SAVE_NAME.test(save.name)) throw new Error(`Unexpected Watch Dogs 2 save name: ${save.name}`);
       const choices = this.getLegacyRestoreTargets(save);
-      const name = save.restoreTargetName ?? save.name.toLowerCase();
+      const name = save.restoreTargetName ?? this.getOriginalSlotName(save);
       if (choices.length > 0 && !choices.includes(save.restoreTargetName)) {
         throw new Error(`Choose a destination slot for the older backup ${save.name}.`);
       }
@@ -398,7 +404,8 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     }
     for (const entry of entries) {
       if (entry.isDirectory() && entry.name.startsWith('snapshot-')) {
-        const snapshotSaves = await this.collectSaveFiles(path.join(folder, entry.name));
+        const snapshot = path.join(folder, entry.name);
+        const snapshotSaves = await applySaveManifests(snapshot, await this.collectSaveFiles(snapshot));
         saves.push(...snapshotSaves.map(save => ({ ...save, snapshotId: entry.name })));
       }
     }
@@ -406,7 +413,7 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
   }
 
   saveCopyKey(save, hash) {
-    return `${save.name.toLowerCase()}:${hash}`;
+    return `${this.getOriginalSlotName(save)}:${hash}`;
   }
 
   planSaveCopies(items) {
@@ -432,9 +439,19 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
     if (planned.length === 0) return;
     await fs.promises.mkdir(destination, { recursive: true });
     const staging = await fs.promises.mkdtemp(path.join(destination, '.staging-'));
-    const snapshot = path.join(destination, `snapshot-${randomUUID()}`);
+    const snapshotId = `snapshot-${randomUUID()}`;
+    const snapshot = path.join(destination, snapshotId);
+    const destinationVersion = path.basename(destination);
     try {
       await super.copyPlannedSaves(planned, staging);
+      await writeSaveManifest(staging, planned.map(save => saveManifestEntry(
+        path.join(save.destinationFolder, save.name),
+        {
+          ...save,
+          versionId: save.versionId ?? (GAME_IDS.includes(destinationVersion) ? destinationVersion : undefined),
+          snapshotId,
+        },
+      )));
       await fs.promises.rename(staging, snapshot);
     } finally {
       await fs.promises.rm(staging, { recursive: true, force: true });

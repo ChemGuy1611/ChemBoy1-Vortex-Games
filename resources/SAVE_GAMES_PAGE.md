@@ -11,15 +11,16 @@ The repository's `template-basic`, Unity, Unreal, Godot, and Snowdrop extensions
 | `save-game-manager.js` | Shared page registration, table, dialogs, selection, and notifications. |
 | `save-game-operations.js` | Shared save discovery, import, backup, restore, move, deletion, and export. Runs with the game adapter and Node without Vortex UI. |
 | `save-game-adapter.js` | Base `SaveGameAdapter` class for discovering, hashing and copying logical saves. |
+| `save-game-manifest.js` | Shared manifest reader and writer for backup and export metadata. |
 | `save-progress-reader.js` | Shared file-content-to-progress pipeline. Accepts a reader and a format-specific extractor. |
 | `save-games-core.js` | Watch Dogs 2 adapter: Ubisoft save roots, numbered `.save` slots, profile paths, and the Watch Dogs 2 save parser. |
 | `save-game-config.js` | Watch Dogs 2 page title, game id, save variants, labels, file extensions, description, and adapter binding. |
 
-For another game, package the shared page, operations, base adapter and progress-reader modules with the extension. Define a child class of `SaveGameAdapter`, then pass an instance as `config.adapter`. Keep filesystem paths, version folder names, slot collision rules, compression/decryption, and save-format parsing in the adapter. Do not add engine checks to the shared page.
+For another game, package the shared page, operations, base adapter, manifest and progress-reader modules with the extension. Define a child class of `SaveGameAdapter`, then pass an instance as `config.adapter`. Keep filesystem paths, version folder names, slot collision rules, compression/decryption, and save-format parsing in the adapter. Do not add engine checks to the shared page.
 
 ## Add the page to a game extension
 
-1. Add `save-game-manager.js`, `save-game-operations.js`, `save-game-adapter.js`, and `save-progress-reader.js` to the game extension folder.
+1. Add `save-game-manager.js`, `save-game-operations.js`, `save-game-adapter.js`, `save-game-manifest.js`, and `save-progress-reader.js` to the game extension folder.
 2. Implement the adapter functions listed below for the game's live save locations and Vortex profile directories.
 3. Create a config with the game's id, display name, save variants, and adapter.
 4. Register the page from the extension's `main(context)` after the game is registered:
@@ -103,7 +104,9 @@ The base class calls `identifySaves(folder, entries)` on the child class. Return
 
 The operation module passes complete save units to the adapter for backup, restore, export, profile moves, and deletion. Adapters that do not extend the base class must supply `listProfileSaves` and `removeSaveUnit`. Exports use the base member-aware `copySaveUnit` by default. Override it if the game requires custom export behavior.
 
-Export uses `<version>/<source-kind>-<selection-index>/<original filename>` inside the export folder. Archive that folder to re-import saves with the original filenames and companion files intact.
+Export uses `<version>/<source-kind>-<selection-index>/<save name>` inside the export folder. Archive that folder to re-import saves with their companion files intact.
+
+Exports and new Watch Dogs 2 snapshots include a `vortex-save-manifest.json` with `schemaVersion: 1`. Each entry records a path relative to the manifest and a `slotName`, plus `versionId` and `snapshotId` when known. Import uses that metadata only for saves already discovered by the adapter. Archives without a usable manifest still use the game's existing file and folder discovery. Older Watch Dogs 2 backups whose original slot is unknown still prompt for a slot. The manifest contains save metadata. The adapter still parses progress from the game's binary save files.
 
 Watch Dogs 2 plans live restores separately from backup numbering. The playable destinations are `2.save` through `4.save`. The companion file keeps `1.save`. Older backups with ambiguous filenames require a slot choice. The confirmation shows which files will be written, and any displaced file is backed up to the destination profile first. A failed restore rolls back files already replaced if their contents still match what the restore wrote. Any external changes are preserved and reported. Existing flat backups are still listed.
 
