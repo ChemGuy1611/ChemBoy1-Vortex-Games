@@ -2,7 +2,7 @@
 
 const { createSaveGameOperations } = require('./save-game-operations.js');
 const React = require('react');
-const { MainPage, Table, Icon, IconBar, selectors, util } = require('vortex-api');
+const { MainPage, Table, IconBar, selectors, util } = require('vortex-api');
 const { Button, Alert } = require('react-bootstrap');
 const e = React.createElement;
 
@@ -101,6 +101,10 @@ function listGameProfiles(profileState, gameId) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function isModernSaveLayout(state) {
+  return state.settings?.window?.useModernLayout ?? true;
+}
+
 function SaveGamesPage(props) {
   const api = props.context.api;
   const config = props.config;
@@ -128,7 +132,7 @@ function SaveGamesPage(props) {
   const profileState = useSelector(state => state.persistent?.profiles);
   const activeProfileId = useSelector(state => selectors.activeProfile(state)?.id);
   const installedMods = useSelector(state => state.persistent?.mods?.[gameId]);
-  const useModernLayout = useSelector(state => state.settings?.window?.useModernLayout ?? true);
+  const useModernLayout = useSelector(isModernSaveLayout);
   const operations = React.useMemo(() => createSaveGameOperations(config, userDataPath), [config, userDataPath]);
   const refreshGeneration = React.useRef(0);
   const profiles = listGameProfiles(profileState, gameId);
@@ -175,79 +179,99 @@ function SaveGamesPage(props) {
     }
   };
 
-  const reportProfileImport = async ({ copied: planned, duplicates }) => {
-    setProfileSaves(await operations.readProfileSaves(profiles));
+  const chooseAction = async (title, content, labels) => {
+    const { action } = await api.showDialog('question', title, content, [t('Cancel'), ...labels].map(label => ({ label })));
+    return labels.includes(action) ? action : undefined;
+  };
+
+  const requireDestinationProfile = () => {
+    if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
+    return destinationProfile;
+  };
+
+  const reloadSaveLists = async ({ live = false, backups = false }) => {
+    const [nextLiveSaves, nextProfileSaves] = await Promise.all([
+      live ? operations.readLiveSaves(accounts) : undefined,
+      backups ? operations.readProfileSaves(profiles) : undefined,
+    ]);
+    if (nextLiveSaves !== undefined) setLiveSaves(nextLiveSaves);
+    if (nextProfileSaves !== undefined) setProfileSaves(nextProfileSaves);
+  };
+
+  const reportProfileImport = async ({ copied, duplicates }, profile) => {
     await api.sendNotification({
       id: `${gameId}-profile-save-imported`,
-      type: planned > 0 ? 'success' : 'info',
-      message: t('Imported {{count}} save files into profile “{{profile}}”. {{duplicates}} duplicates were skipped. {{provider}} saves were not changed.', { count: planned, profile: destinationProfile.name, duplicates, provider: config.liveSourceName }),
+      type: copied > 0 ? 'success' : 'info',
+      message: t('Imported {{count}} save files into profile “{{profile}}”. {{duplicates}} duplicates were skipped. {{provider}} saves were not changed.', { count: copied, profile: profile.name, duplicates, provider: config.liveSourceName }),
     });
   };
 
-  const importSaves = async () => {
+  const importSaves = () => runBusy(async () => {
+    const profile = requireDestinationProfile();
     const selected = await api.selectFile({
       title: t('Choose a {{game}} save or save archive', { game: gameName }),
       filters: [{ name: t('{{game}} saves', { game: gameName }), extensions: config.importExtensions }],
     });
     if (selected === undefined) return;
-    await runBusy(async () => {
-      if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
-      const result = await operations.importFromPath(selected, destinationProfile.id, {
-        extractArchive: (source, destination) => new util.SevenZip().extractFull(source, destination),
-        chooseVersion: async versions => {
-          const cancel = t('Cancel');
-          const actions = new Map(versions.map(version => [t(version.label), version.id]));
-          const selection = await api.showDialog('question', t('Choose the game version for saves without a folder name'), {
-            text: t('The files do not identify their save variant.'),
-          }, [{ label: cancel }, ...Array.from(actions.keys(), label => ({ label }))]);
-          return selection.action === cancel ? undefined : actions.get(selection.action);
-        },
-      });
-      if (result === undefined) return;
-      if (result.empty) throw new Error(t('No {{extension}} save files were found.', { extension: saveExtension }));
-      await reportProfileImport(result);
-      await refresh();
-    });
-  };
 
-  const selectAccountFolder = async () => {
+    const result = await operations.importFromPath(selected, profile.id, {
+      extractArchive: (source, destination) => new util.SevenZip().extractFull(source, destination),
+      chooseVersion: async versions => {
+        const choices = new Map(versions.map(version => [t(version.label), version.id]));
+        const action = await chooseAction(t('Choose the game version for saves without a folder name'), {
+          text: t('The files do not identify their save variant.'),
+        }, [...choices.keys()]);
+        return choices.get(action);
+      },
+    });
+    if (result === undefined) return;
+    if (result.empty) throw new Error(t('No {{extension}} save files were found.', { extension: saveExtension }));
+    await reloadSaveLists({ backups: true });
+    setTableSelection([]);
+    await reportProfileImport(result, profile);
+  });
+
+  const addAccountFolder = () => runBusy(async () => {
     const selected = await api.selectDir({
       title: t(config.addLocationTitle),
       defaultPath: adapter.getSaveRoot(),
     });
     if (selected === undefined) return;
-    await runBusy(async () => {
-      await operations.addAccount(selected);
-      await refresh();
-    });
-  };
+    await operations.addAccount(selected);
+    await refresh();
+  });
 
-  const forgetSelectedAccount = async rows => {
+  const forgetSelectedAccount = rows => runBusy(async () => {
     const uniquePaths = [...new Set(rows.map(row => row.accountPath))];
     if (uniquePaths.length !== 1 || rows.some(row => row.kind !== 'live')) {
       throw new Error(t('Select saves from one save location to remove that folder.'));
     }
     const account = accounts.find(item => item.path === uniquePaths[0]);
     if (account === undefined) return;
-    const removeLabel = t('Remove');
-    const confirmed = await api.showDialog('question', t('Remove save location from the list?'), {
+    const confirmed = await chooseAction(t('Remove save location from the list?'), {
       text: t('Remove “{{account}}” from the {{game}} save locations?', { account: account.label, game: gameName }),
       message: t('This only removes the location from Vortex. Save files on disk will not be deleted.'),
-    }, [{ label: t('Cancel') }, { label: removeLabel }]);
-    if (confirmed.action !== removeLabel) return;
+    }, [t('Remove')]);
+    if (confirmed === undefined) return;
     await operations.forgetAccount(account.path);
     await refresh();
-  };
+  });
 
-  const copyLiveToProfile = async rows => runBusy(async () => {
-    if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
-    const { copied: backedUp, duplicates } = await operations.copyToProfile(rows, destinationProfile.id);
-    setProfileSaves(await operations.readProfileSaves(profiles));
+  const copySelectedToProfile = (rows, sourceKind) => runBusy(async () => {
+    const profile = requireDestinationProfile();
+    const result = await operations.copyToProfile(rows, profile.id);
+    await reloadSaveLists({ backups: true });
+    if (sourceKind === 'mod') {
+      await reportProfileImport(result, profile);
+      return;
+    }
+
+    const { copied: backedUp, duplicates } = result;
     setTableSelection([]);
     await api.sendNotification({
       id: `${gameId}-saves-copied-to-profile`,
       type: backedUp > 0 ? 'success' : 'info',
-      message: t('Backed up {{count}} save files to “{{profile}}”. {{duplicates}} duplicates were skipped.', { count: backedUp, profile: destinationProfile.name, duplicates }),
+      message: t('Backed up {{count}} save files to “{{profile}}”. {{duplicates}} duplicates were skipped.', { count: backedUp, profile: profile.name, duplicates }),
     });
   });
 
@@ -257,27 +281,24 @@ function SaveGamesPage(props) {
     if (accounts.length === 1) account = accounts[0];
     else {
       const accountChoices = new Map(accounts.map((item, index) => [`${index + 1}. ${item.label} · ${item.path}`, item]));
-      const choice = await api.showDialog('question', t('Choose save location'), {
+      const action = await chooseAction(t('Choose save location'), {
         text: t('Choose the save location where the selected files should be copied.'),
-      }, [{ label: t('Cancel') }, ...Array.from(accountChoices.keys(), label => ({ label }))]);
-      account = accountChoices.get(choice.action);
+      }, [...accountChoices.keys()]);
+      account = accountChoices.get(action);
       if (account === undefined) return;
     }
     const planRestore = operations.requiresRestoreBackup;
     if (planRestore && destinationProfile === undefined) {
       throw new Error(t('Create a {{game}} Vortex profile to keep copies of replaced saves.', { game: gameName }));
     }
-    const restorePlan = await operations.prepareRestore(rows, account, destinationProfile?.id, async (save, prompt) => {
-      const selection = await api.showDialog('question', t('Choose a destination slot'), {
+    const restorePlan = await operations.prepareRestore(rows, account, destinationProfile?.id, (save, prompt) =>
+      chooseAction(t('Choose a destination slot'), {
         text: t('Choose the original slot for the older backup “{{save}}”.', { save: save.name }),
         message: prompt.message === undefined ? undefined : t(prompt.message),
-      }, [{ label: t('Cancel') }, ...prompt.choices.map(label => ({ label }))]);
-      return selection.action;
-    });
+      }, prompt.choices));
     if (restorePlan === undefined) return;
 
-    const importLabel = t('Import');
-    const confirmed = await api.showDialog('question', t('Import saves into {{game}}?', { game: gameName }), {
+    const confirmed = await chooseAction(t('Import saves into {{game}}?', { game: gameName }), {
       text: t('Copy {{count}} selected save files into “{{location}}”?', { count: rows.length, location: `${account.label} · ${account.path}` }),
       message: planRestore
         ? [
@@ -286,15 +307,14 @@ function SaveGamesPage(props) {
             `${versionNames[version] || version}: ${save.name} → ${targetName}`)),
         ].join('\n')
         : t('Existing save files will be kept.'),
-    }, [{ label: t('Cancel') }, { label: importLabel }]);
-    if (confirmed.action !== importLabel) return;
+    }, [t('Import')]);
+    if (confirmed === undefined) return;
 
     let result;
     try {
       result = await operations.restore(restorePlan);
     } finally {
-      setLiveSaves(await operations.readLiveSaves(accounts));
-      if (planRestore) setProfileSaves(await operations.readProfileSaves(profiles));
+      await reloadSaveLists({ live: true, backups: planRestore });
     }
     const { imported, duplicates } = result;
     setTableSelection([]);
@@ -305,22 +325,15 @@ function SaveGamesPage(props) {
     });
   });
 
-  const importModSaves = rows => runBusy(async () => {
-    if (destinationProfile === undefined) throw new Error(t('Create a {{game}} Vortex profile first.', { game: gameName }));
-    await reportProfileImport(await operations.copyToProfile(rows, destinationProfile.id));
-  });
-
   const deleteSelectedSaves = async rows => runBusy(async () => {
     if (rows.length === 0 || rows.some(row => row.kind === 'mod')) return;
-    const deleteLabel = t('Delete');
-    const confirmed = await api.showDialog('question', t('Delete selected saves?'), {
+    const confirmed = await chooseAction(t('Delete selected saves?'), {
       text: t('Delete {{count}} selected save files from their current folders?', { count: rows.length }),
       message: t('This permanently removes only the selected files. Backups and other copies remain.'),
-    }, [{ label: t('Cancel') }, { label: deleteLabel }]);
-    if (confirmed.action !== deleteLabel) return;
+    }, [t('Delete')]);
+    if (confirmed === undefined) return;
     await operations.removeSaves(rows);
-    setLiveSaves(await operations.readLiveSaves(accounts));
-    setProfileSaves(await operations.readProfileSaves(profiles));
+    await reloadSaveLists({ live: true, backups: true });
     setTableSelection([]);
   });
 
@@ -328,14 +341,15 @@ function SaveGamesPage(props) {
     const selectedProfileIds = new Set(rows.map(row => row.profileId));
     const destinations = profiles.filter(profile => !selectedProfileIds.has(profile.id));
     if (destinations.length === 0) return;
-    const choice = await api.showDialog('question', t('Choose destination profile'), {
+    const choices = new Map(destinations.map(profile => [`${profile.name} · ${profile.id}`, profile]));
+    const action = await chooseAction(t('Choose destination profile'), {
       text: t('{{action}} {{count}} save files to another profile?', { action: move ? t('Move') : t('Copy'), count: rows.length }),
-    }, [{ label: t('Cancel') }, ...destinations.map(profile => ({ label: `${profile.name} · ${profile.id}` }))]);
-    const destination = destinations.find(profile => choice.action === `${profile.name} · ${profile.id}`);
+    }, [...choices.keys()]);
+    const destination = choices.get(action);
     if (destination === undefined) return;
     if (move) await operations.moveProfileSaves(rows, destination.id);
     else await operations.copyToProfile(rows, destination.id);
-    setProfileSaves(await operations.readProfileSaves(profiles));
+    await reloadSaveLists({ backups: true });
     setTableSelection([]);
   });
 
@@ -347,14 +361,14 @@ function SaveGamesPage(props) {
   });
 
   const openSaveFolder = () => util.opn(adapter.getSaveRoot());
-  const addAccountFolder = () => selectAccountFolder();
+  const readyForSaveOperation = () => busy ? t('Wait for the current save operation to finish') : true;
   const toolbarActions = [
     {
       icon: 'import',
       title: 'Import saves',
       action: importSaves,
-      condition: () => busy ? t('Wait for the current save operation to finish')
-        : destinationProfile === undefined ? t('Create a {{game}} Vortex profile first.', { game: gameName }) : true,
+      condition: () => busy || destinationProfile !== undefined
+        ? readyForSaveOperation() : t('Create a {{game}} Vortex profile first.', { game: gameName }),
       position: 10,
       options: { namespace: api.NAMESPACE },
     },
@@ -362,7 +376,7 @@ function SaveGamesPage(props) {
       icon: 'refresh',
       title: 'Refresh saves',
       action: () => refresh(),
-      condition: () => busy ? t('Wait for the current save operation to finish') : true,
+      condition: readyForSaveOperation,
       position: 20,
       options: { namespace: api.NAMESPACE },
     },
@@ -377,19 +391,24 @@ function SaveGamesPage(props) {
       icon: 'add',
       title: 'Add save location',
       action: addAccountFolder,
-      condition: () => busy ? t('Wait for the current save operation to finish') : true,
+      condition: readyForSaveOperation,
       position: 40,
       options: { namespace: api.NAMESPACE },
     },
   ];
 
+  const sourceActions = {
+    live: { label: t('Backup'), run: rows => copySelectedToProfile(rows, 'live') },
+    profile: { label: t('To game'), run: applyProfileSaves },
+    mod: { label: t('Import'), run: rows => copySelectedToProfile(rows, 'mod') },
+  };
   const tableData = [
     ...liveSaves.map(save => ({
       ...save,
       id: `live:${encodeURIComponent(save.path)}`,
       kind: 'live',
       source: `${versionNameForSave(save)}: ${save.accountLabel}`,
-      actionLabel: t('Backup'),
+      actionLabel: sourceActions.live.label,
       actionTitle: t('Back up to profile “{{profile}}”', { profile: destinationProfile?.name || t('none') }),
       actionDisabled: busy || destinationProfile === undefined,
       progressLabel: formatProgressLabel(save.progress, t),
@@ -399,7 +418,7 @@ function SaveGamesPage(props) {
       id: `profile:${encodeURIComponent(save.path)}`,
       kind: 'profile',
       source: `${t('Backup')}: ${t('Profile')} ${save.profileName} · ${versionNameForSave(save)}`,
-      actionLabel: t('To game'),
+      actionLabel: sourceActions.profile.label,
       actionTitle: t('Copy this profile backup into a save location'),
       actionDisabled: busy || noAccounts,
       progressLabel: formatProgressLabel(save.progress, t),
@@ -409,7 +428,7 @@ function SaveGamesPage(props) {
       id: `mod:${mod.id}:${save.versionId}:${encodeURIComponent(save.path)}`,
       kind: 'mod',
       source: `${t('Mod')}: ${mod.name}`,
-      actionLabel: t('Import'),
+      actionLabel: sourceActions.mod.label,
       actionTitle: t('Import into profile “{{profile}}”', { profile: destinationProfile?.name || t('none') }),
       actionDisabled: busy || destinationProfile === undefined,
       progressLabel: formatProgressLabel(save.progress, t),
@@ -424,20 +443,8 @@ function SaveGamesPage(props) {
     : undefined;
   const canForgetSelectedAccount = selectedKind === 'live'
     && new Set(selectedRows.map(row => row.accountPath)).size === 1;
-  const bulkAction = selectedKind === 'live' ? t('Backup')
-    : selectedKind === 'profile' ? t('To game')
-      : selectedKind === 'mod' ? t('Import') : undefined;
-  const runSelectedAction = () => {
-    if (selectedKind === 'live') return copyLiveToProfile(selectedRows);
-    if (selectedKind === 'profile') return applyProfileSaves(selectedRows);
-    if (selectedKind === 'mod') return importModSaves(selectedRows);
-    return undefined;
-  };
-  const runRowAction = row => {
-    if (row.kind === 'live') return copyLiveToProfile([row]);
-    if (row.kind === 'profile') return applyProfileSaves([row]);
-    return importModSaves([row]);
-  };
+  const bulkAction = sourceActions[selectedKind];
+  const runRowAction = row => sourceActions[row.kind].run([row]);
 
   const tableElement = e(Table, {
     tableId,
@@ -452,11 +459,11 @@ function SaveGamesPage(props) {
     onChangeSelection: setTableSelection,
   });
   const selectedActions = selectedRows.length > 0 ? e('div', { className: 'btn-toolbar', style: { marginBottom: 8 } },
-    e(Button, { disabled: busy || bulkAction === undefined, title: bulkAction === undefined ? t('Select saves from one source to run a group action') : undefined, onClick: runSelectedAction },
-      bulkAction === undefined ? t('Select one source') : `${bulkAction} (${selectedRows.length})`),
+    e(Button, { disabled: busy || bulkAction === undefined, title: bulkAction === undefined ? t('Select saves from one source to run a group action') : undefined, onClick: () => bulkAction?.run(selectedRows) },
+      bulkAction === undefined ? t('Select one source') : `${bulkAction.label} (${selectedRows.length})`),
     selectedKind !== 'mod' ? e(Button, { disabled: busy, onClick: () => deleteSelectedSaves(selectedRows) }, t('Delete')) : null,
     e(Button, { disabled: busy, onClick: () => exportSelectedSaves(selectedRows) }, t('Export')),
-    canForgetSelectedAccount ? e(Button, { disabled: busy, onClick: () => runBusy(() => forgetSelectedAccount(selectedRows)) }, t('Forget account')) : null,
+    canForgetSelectedAccount ? e(Button, { disabled: busy, onClick: () => forgetSelectedAccount(selectedRows) }, t('Forget account')) : null,
     selectedKind === 'profile' && profiles.length > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, false) }, t('Copy profile')) : null,
     selectedKind === 'profile' && profiles.length > 1 ? e(Button, { disabled: busy, onClick: () => moveProfileSaves(selectedRows, true) }, t('Move profile')) : null,
   ) : null;
@@ -467,13 +474,34 @@ function SaveGamesPage(props) {
   ].filter(Boolean);
   const tableStyle = e('style', null, `.header-action[class*="table-${gameId}-saves-"], .cell-actions[class*="table-${gameId}-saves-"] { display: none !important; } .cell-action[class*="table-${gameId}-saves-"] { width: 120px; min-width: 120px; text-align: left !important; } .cell-progress[class*="table-${gameId}-saves-"] { text-align: left !important; }`);
 
-  if (useModernLayout) {
-    const active = props.active !== false;
+  const toolbar = e(IconBar, {
+    className: useModernLayout ? undefined : 'menubar',
+    buttonType: useModernLayout ? 'icon' : undefined,
+    group: `${gameId}-savegame-toolbar`,
+    staticElements: toolbarActions,
+    t: api.translate,
+  });
+
+  return renderSavePageLayout({
+    modern: useModernLayout,
+    active: props.active !== false,
+    pageId: props.pageId,
+    title: t(config.pageTitle),
+    description: config.description ? t(config.description) : undefined,
+    toolbar,
+    warnings,
+    selectedActions,
+    table: e(React.Fragment, null, tableStyle, tableElement),
+  });
+}
+
+function renderSavePageLayout({ modern, active, pageId, title, description, toolbar, warnings, selectedActions, table }) {
+  if (modern) {
     const pageClass = active
       ? 'relative z-1000 opacity-100 delay-0'
       : 'pointer-events-none invisible absolute inset-0 z-0 opacity-0';
     return e('div', {
-      id: props.pageId === undefined ? undefined : `page-${props.pageId}`,
+      id: pageId === undefined ? undefined : `page-${pageId}`,
       className: `my-0.5 mr-0.5 flex flex-1 flex-col transition-opacity overflow-hidden ${pageClass}`,
     },
       e('div', { className: 'w-full flex min-h-0 flex-1 flex-col' },
@@ -486,25 +514,10 @@ function SaveGamesPage(props) {
             }, e('use', { href: 'assets/pictograms/game.svg' })),
             e('div', { className: 'min-w-0 grow flex items-start justify-between gap-x-6' },
               e('div', { className: 'min-w-0 flex-1' },
-                e('h2', { className: 'text-neutral-moderate text-heading-xs transition-colors' }, t(config.pageTitle)),
-                config.description ? e('p', { className: 'text-neutral-subdued whitespace-normal break-words' }, t(config.description)) : null,
+                e('h2', { className: 'text-neutral-moderate text-heading-xs transition-colors' }, title),
+                description ? e('p', { className: 'text-neutral-subdued whitespace-normal break-words' }, description) : null,
               ),
-              e('div', { className: 'flex shrink-0 items-center gap-x-1' },
-                ...toolbarActions.map(action => {
-                  const availability = action.condition?.();
-                  const disabled = availability !== undefined && availability !== true;
-                  const label = api.translate(action.title, { ns: action.options?.namespace });
-                  return e('button', {
-                    key: action.title,
-                    type: 'button',
-                    className: 'inline-flex size-8 items-center justify-center rounded-sm text-neutral-subdued transition-colors hover:bg-neutral-subtle hover:text-neutral-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-moderate disabled:cursor-not-allowed disabled:opacity-40',
-                    title: typeof availability === 'string' ? availability : label,
-                    'aria-label': label,
-                    disabled,
-                    onClick: () => action.action(),
-                  }, e(Icon, { name: action.icon, className: 'size-4' }));
-                }),
-              ),
+              e('div', { className: 'shrink-0' }, toolbar),
             ),
           ),
         ),
@@ -513,7 +526,7 @@ function SaveGamesPage(props) {
             warnings.length > 0 || selectedActions !== null
               ? e('div', { className: 'flex flex-col gap-y-4 px-6 pt-4' }, ...warnings, selectedActions)
               : null,
-            e('div', { className: 'mod-list-container flex flex-1 flex-col' }, tableStyle, tableElement),
+            e('div', { className: 'mod-list-container flex flex-1 flex-col' }, table),
           ),
         ),
       ),
@@ -521,22 +534,14 @@ function SaveGamesPage(props) {
   }
 
   return e(MainPage, null,
-    e(MainPage.Header, null,
-      e(IconBar, {
-        className: 'menubar',
-        group: `${gameId}-savegame-toolbar`,
-        staticElements: toolbarActions,
-        t: api.translate,
-      }),
-    ),
+    e(MainPage.Header, null, toolbar),
     e(MainPage.Body, null,
       e('div', { style: { paddingLeft: 16, paddingRight: 16 } },
         ...warnings,
-        e('h3', null, t(config.pageTitle)),
-        config.description ? e('p', null, t(config.description)) : null,
+        e('h3', null, title),
+        description ? e('p', null, description) : null,
         selectedActions,
-        tableStyle,
-        tableElement,
+        table,
       ),
     ),
   );
@@ -583,7 +588,7 @@ function registerSaveGamePage(context, config) {
     priority: pageConfig.priority ?? 50,
     id: pageConfig.pageId,
     group: pageConfig.group || 'per-game',
-    newLayout: () => context.api.getState().settings.window.useModernLayout ?? true,
+    newLayout: () => isModernSaveLayout(context.api.getState()),
     visible: () => selectors.activeGameId(context.api.store.getState()) === pageConfig.gameId,
     props: () => ({ context, config: pageConfig }),
   });
