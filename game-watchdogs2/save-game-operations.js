@@ -94,14 +94,9 @@ function createSaveGameOperations(config, userDataPath) {
     return found;
   };
 
-  const scan = async (profiles, mods) => {
+  const scanLive = async () => {
     const accounts = await adapter.listManagedAccounts(userDataPath, adapter.getSaveRoot());
-    const [liveSaves, profileSaves, saveMods] = await Promise.all([
-      readLiveSaves(accounts),
-      readProfileSaves(profiles),
-      scanInstalledSaveMods(mods),
-    ]);
-    return { accounts, liveSaves, profileSaves, saveMods };
+    return { accounts, liveSaves: await readLiveSaves(accounts) };
   };
 
   const copyToProfile = async (saves, profileId) => {
@@ -227,8 +222,8 @@ function createSaveGameOperations(config, userDataPath) {
   };
 
   return {
-    scan,
-    readLiveSaves,
+    scanLive,
+    scanInstalledSaveMods,
     readProfileSaves,
     addAccount: selected => adapter.addManagedAccount(userDataPath, adapter.getSaveRoot(), selected),
     forgetAccount: selected => adapter.forgetManagedAccount(userDataPath, adapter.getSaveRoot(), selected),

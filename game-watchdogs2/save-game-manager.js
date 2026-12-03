@@ -97,12 +97,54 @@ function saveAttributes(rowAction, t) {
 function listGameProfiles(profileState, gameId) {
   return Object.entries(profileState || {})
     .filter(([, profile]) => profile.gameId === gameId)
-    .map(([id, profile]) => ({ ...profile, id: profile.id || id }))
+    .map(([id, profile]) => ({ id: profile.id || id, name: profile.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function isModernSaveLayout(state) {
   return state.settings?.window?.useModernLayout ?? true;
+}
+
+function sameProfiles(left, right) {
+  return left.length === right.length && left.every((profile, index) =>
+    profile.id === right[index].id && profile.name === right[index].name);
+}
+
+function selectInstalledMods(state, gameId) {
+  return Object.fromEntries(Object.entries(state.persistent?.mods?.[gameId] || {}).map(([id, mod]) => [
+    id, { mod, installPath: selectors.getModInstallPath(state, gameId, id) },
+  ]));
+}
+
+function sameInstalledMods(left, right) {
+  const ids = Object.keys(left);
+  return ids.length === Object.keys(right).length && ids.every(id =>
+    left[id].mod === right[id]?.mod && left[id].installPath === right[id]?.installPath);
+}
+
+function useSaveSource(active, read, apply, reportError) {
+  const current = React.useRef(undefined);
+  const refresh = React.useCallback(async () => {
+    const subscription = current.current;
+    if (subscription?.read !== read) return;
+    const generation = ++subscription.generation;
+    const isCurrent = () => current.current === subscription && subscription.generation === generation;
+    try {
+      const result = await read();
+      if (isCurrent()) apply(result);
+    } catch (error) {
+      if (isCurrent()) throw error;
+    }
+  }, [read, apply]);
+
+  React.useEffect(() => {
+    if (!active) return undefined;
+    current.current = { read, generation: 0 };
+    refresh().catch(reportError);
+    return () => { current.current = undefined; };
+  }, [active, read, refresh, reportError]);
+
+  return refresh;
 }
 
 function SaveGamesPage(props) {
@@ -129,51 +171,53 @@ function SaveGamesPage(props) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(undefined);
 
-  const profileState = useSelector(state => state.persistent?.profiles);
+  const active = props.active !== false;
+  const profiles = useSelector(state => listGameProfiles(state.persistent?.profiles, gameId), sameProfiles);
   const activeProfileId = useSelector(state => selectors.activeProfile(state)?.id);
-  const installedMods = useSelector(state => state.persistent?.mods?.[gameId]);
+  const installedMods = useSelector(state => selectInstalledMods(state, gameId), sameInstalledMods);
   const useModernLayout = useSelector(isModernSaveLayout);
   const operations = React.useMemo(() => createSaveGameOperations(config, userDataPath), [config, userDataPath]);
-  const refreshGeneration = React.useRef(0);
-  const profiles = listGameProfiles(profileState, gameId);
-  const profileIdsAndNames = JSON.stringify(profiles.map(profile => [profile.id, profile.name]));
   const destinationProfile = profiles.find(profile => profile.id === activeProfileId) || profiles[0];
   const noAccounts = accounts.length === 0;
-
-  const refresh = async () => {
-    const generation = ++refreshGeneration.current;
-    setError(undefined);
-    try {
-      const state = api.store.getState();
-      const profileList = listGameProfiles(state.persistent?.profiles, gameId);
-      const mods = Object.fromEntries(Object.entries(state.persistent?.mods?.[gameId] || {}).map(([id, mod]) => [
-        id, { mod, installPath: selectors.getModInstallPath(state, gameId, id) },
-      ]));
-      const { accounts: nextAccounts, liveSaves: nextLiveSaves, profileSaves: nextProfileSaves, saveMods: nextModSaves } =
-        await operations.scan(profileList, mods);
-      if (generation !== refreshGeneration.current) return;
-      setAccounts(nextAccounts);
-      setLiveSaves(nextLiveSaves);
-      setProfileSaves(nextProfileSaves);
-      setSaveMods(nextModSaves);
-      setTableSelection([]);
-    } catch (err) {
-      if (generation === refreshGeneration.current) setError(t(err.message || String(err)));
-    }
-  };
+  const profileQuery = React.useMemo(() => ({ profiles, activeProfileId }), [profiles, activeProfileId]);
+  const readBackups = React.useCallback(() => operations.readProfileSaves(profileQuery.profiles), [operations, profileQuery]);
+  const readMods = React.useCallback(() => operations.scanInstalledSaveMods(installedMods), [operations, installedMods]);
+  const applyLive = React.useCallback(({ accounts, liveSaves }) => {
+    setAccounts(accounts);
+    setLiveSaves(liveSaves);
+  }, []);
+  const reportError = React.useCallback(error => {
+    setError(api.translate(error.message || String(error), { ns: api.NAMESPACE }));
+  }, [api]);
 
   React.useEffect(() => {
-    if (props.active !== false) refresh();
-    return () => { refreshGeneration.current += 1; };
-  }, [activeProfileId, installedMods, profileIdsAndNames, props.active]);
+    if (active) {
+      setError(undefined);
+      setTableSelection([]);
+    }
+  }, [active, profileQuery, installedMods, operations]);
+
+  const refreshLive = useSaveSource(active, operations.scanLive, applyLive, reportError);
+  const refreshBackups = useSaveSource(active, readBackups, setProfileSaves, reportError);
+  const refreshMods = useSaveSource(active, readMods, setSaveMods, reportError);
+
+  const refresh = async () => {
+    setError(undefined);
+    try {
+      await Promise.all([refreshLive(), refreshBackups(), refreshMods()]);
+      setTableSelection([]);
+    } catch (error) {
+      reportError(error);
+    }
+  };
 
   const runBusy = async action => {
     setBusy(true);
     setError(undefined);
     try {
       await action();
-    } catch (err) {
-      setError(t(err.message || String(err)));
+    } catch (error) {
+      reportError(error);
     } finally {
       setBusy(false);
     }
@@ -190,12 +234,10 @@ function SaveGamesPage(props) {
   };
 
   const reloadSaveLists = async ({ live = false, backups = false }) => {
-    const [nextLiveSaves, nextProfileSaves] = await Promise.all([
-      live ? operations.readLiveSaves(accounts) : undefined,
-      backups ? operations.readProfileSaves(profiles) : undefined,
+    await Promise.all([
+      live ? refreshLive() : undefined,
+      backups ? refreshBackups() : undefined,
     ]);
-    if (nextLiveSaves !== undefined) setLiveSaves(nextLiveSaves);
-    if (nextProfileSaves !== undefined) setProfileSaves(nextProfileSaves);
   };
 
   const reportProfileImport = async ({ copied, duplicates }, profile) => {
@@ -238,7 +280,8 @@ function SaveGamesPage(props) {
     });
     if (selected === undefined) return;
     await operations.addAccount(selected);
-    await refresh();
+    await refreshLive();
+    setTableSelection([]);
   });
 
   const forgetSelectedAccount = rows => runBusy(async () => {
@@ -254,7 +297,8 @@ function SaveGamesPage(props) {
     }, [t('Remove')]);
     if (confirmed === undefined) return;
     await operations.forgetAccount(account.path);
-    await refresh();
+    await refreshLive();
+    setTableSelection([]);
   });
 
   const copySelectedToProfile = (rows, sourceKind) => runBusy(async () => {
@@ -484,7 +528,7 @@ function SaveGamesPage(props) {
 
   return renderSavePageLayout({
     modern: useModernLayout,
-    active: props.active !== false,
+    active,
     pageId: props.pageId,
     title: t(config.pageTitle),
     description: config.description ? t(config.description) : undefined,

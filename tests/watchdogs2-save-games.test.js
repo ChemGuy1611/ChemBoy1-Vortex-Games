@@ -274,6 +274,15 @@ test("restore preparation passes Watch Dogs 2 slot choices to the caller and bac
   assert.equal(await fs.readFile(backup.path, "utf8"), "previous playable");
 });
 
+async function scanSources(operations, profiles, mods) {
+  const [live, profileSaves, saveMods] = await Promise.all([
+    operations.scanLive(),
+    operations.readProfileSaves(profiles),
+    operations.scanInstalledSaveMods(mods),
+  ]);
+  return { ...live, profileSaves, saveMods };
+}
+
 test("discovery combines live, profile, and installed mod saves without Vortex", async (t) => {
   const root = await makeFixture(t);
   const adapter = new WatchDogs2SaveAdapter();
@@ -290,7 +299,7 @@ test("discovery combines live, profile, and installed mod saves without Vortex",
   }));
   const operations = createSaveGameOperations({ ...config, adapter }, root);
 
-  const result = await operations.scan([{ id: "profile", name: "Profile" }], {
+  const result = await scanSources(operations, [{ id: "profile", name: "Profile" }], {
     mod: { mod: { attributes: { modName: "Save mod" } }, installPath: modRoot },
   });
   assert.deepEqual(result.accounts.map(({ path }) => path), [account]);
@@ -448,22 +457,22 @@ test("refresh checks mod metadata and rescans only the installation with changed
   };
   const ops = createSaveGameOperations({ ...config, adapter }, root);
 
-  await ops.scan([], mods);
+  await scanSources(ops, [], mods);
   assert.equal(scan.mock.callCount(), 2);
   assert.equal(progress.mock.callCount(), 3);
-  const unchanged = await ops.scan([], mods);
+  const unchanged = await scanSources(ops, [], mods);
   assert.equal(unchanged.saveMods[0].files[0].progress, "before");
   assert.equal(scan.mock.callCount(), 2);
   assert.equal(progress.mock.callCount(), 3);
 
   await fs.writeFile(live, "new live");
-  assert.equal((await ops.scan([], mods)).liveSaves[0].progress, "new live");
+  assert.equal((await scanSources(ops, [], mods)).liveSaves[0].progress, "new live");
   assert.equal(scan.mock.callCount(), 2);
   assert.equal(progress.mock.callCount(), 4);
 
   await writeSave(nested, "2.save", "updated");
   await writeSave(nested, "3.save", "added");
-  const changed = await ops.scan([], mods);
+  const changed = await scanSources(ops, [], mods);
   assert.deepEqual(changed.saveMods[0].files.map(save => save.progress), ["updated", "added"]);
   assert.equal(scan.mock.callCount(), 3);
   assert.equal(scan.mock.calls[2].arguments[0], mods.one.installPath);
@@ -472,13 +481,13 @@ test("refresh checks mod metadata and rescans only the installation with changed
   await fs.writeFile(manifest, JSON.stringify({
     schemaVersion: 1, saves: [{ path: "nested/2688/2.save", versionId: "3619", slotName: "2.save" }],
   }));
-  const changedManifest = await ops.scan([], mods);
+  const changedManifest = await scanSources(ops, [], mods);
   assert.equal(changedManifest.saveMods[0].files[0].versionId, "3619");
   assert.equal(scan.mock.callCount(), 4);
   assert.equal(progress.mock.callCount(), 6);
 
   await fs.unlink(path.join(nested, "3.save"));
-  const removed = await ops.scan([], mods);
+  const removed = await scanSources(ops, [], mods);
   assert.deepEqual(removed.saveMods[0].files.map(save => save.name), ["2.save"]);
   assert.equal(scan.mock.callCount(), 5);
   assert.equal(progress.mock.callCount(), 6);
