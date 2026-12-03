@@ -5,10 +5,10 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { SaveGameAdapter, createSaveScanCache, resolveSaveGameCapabilities } = require("../game-watchdogs2/save-game-adapter.js");
-const { createSaveGameOperations } = require("../game-watchdogs2/save-game-operations.js");
-const config = require("../game-watchdogs2/save-game-config.js");
-const { WatchDogs2SaveAdapter } = require("../game-watchdogs2/save-games-core.js");
+const { SaveGameAdapter, createSaveScanCache, resolveSaveGameCapabilities } = require("../save-game-adapter.js");
+const { createSaveGameOperations } = require("../save-game-operations.js");
+const config = require("../save-game-config.js");
+const { WatchDogs2SaveAdapter } = require("../save-games-core.js");
 
 async function makeFixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "wd2-save-regression-"));
