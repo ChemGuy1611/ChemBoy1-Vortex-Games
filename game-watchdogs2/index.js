@@ -15,6 +15,8 @@ const { actions, fs: vfs, util, selectors, log, VortexError } = require("vortex-
 const path = require("path");
 const template = require("string-template");
 const winapi = require("winapi-bindings");
+const { registerSaveGamePage } = require("./save-game-manager.js");
+const saveGameConfig = require("./save-game-config.js");
 
 const DOCUMENTS = util.getVortexPath("documents");
 
@@ -2043,6 +2045,7 @@ function applyGame(context, gameSpec) {
 //main function
 function main(context) {
   applyGame(context, spec);
+  registerSaveGamePage(context, saveGameConfig);
   context.once(() => {
     // put code here that should be run (once) when Vortex starts up
     const api = context.api;

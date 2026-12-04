@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added: Save Games page for Watch Dogs 2, with local saves, profile backups and imports.
+- Added: A reusable base save adapter for other game extensions.
+
 ## [1.2.3] - 2026-11-23
 
 - Changed: The game now starts directly (with -eac_launcher) instead of through Steam or Epic.
