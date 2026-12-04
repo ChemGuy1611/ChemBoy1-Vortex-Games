@@ -2,8 +2,8 @@
 Name: Warhammer 40,000: Dawn of War IV Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.1.1
-Date: 2026-12-03
+Version: 1.1.2
+Date: 2026-12-04
 Notes:
 -
 //////////////////////////////////////////*/
@@ -541,6 +541,13 @@ const TEXTURES_PATH = path.join(BEPINEX_PLUGINS_PATH, TEXTURES_FOLDER);
 const TEXTURES_EXTS = [".png"];
 const TEXTURES_STRING = "XXX"; //file name prefix of the game's textures (lowercased)
 
+//Addressables asset bundles - replacements for the game's own bundles in the install's top-level
+//Addressables/Base folder (beside version.txt, not inside the DawnOfWar4 exe folder)
+const BUNDLE_ID = `${GAME_ID}-bundle`;
+const BUNDLE_NAME = "Addressables Bundle";
+const BUNDLE_PATH = path.join("Addressables", "Base");
+const BUNDLE_EXTS = [".bundle"];
+
 const MOD_PATH_DEFAULT = GAME_FOLDER;
 let REQ_FILE = EXEC;
 if (multiExe) {
@@ -575,7 +582,7 @@ const IGNORE_DEPLOY = [
 ];
 //setup() calls ensureDirWritable on every entry, which CREATES them - so a folder listed here for a
 //loader the game cannot run leaves junk directories in the game install.
-let MODTYPE_FOLDERS = [BEPINEX_PATCHERS_PATH, BEPINEX_PLUGINS_PATH, BEPINEX_CONFIG_PATH];
+let MODTYPE_FOLDERS = [BEPINEX_PATCHERS_PATH, BEPINEX_PLUGINS_PATH, BEPINEX_CONFIG_PATH, BUNDLE_PATH];
 if (!isXna) {
   MODTYPE_FOLDERS.push(MELON_PLUGINS_PATH, MELON_MODS_PATH, MELON_CONFIG_PATH, MELON_USERLIB_PATH);
 }
@@ -661,6 +668,12 @@ const spec = {
       name: ROOT_NAME,
       priority: "high",
       targetPath: path.join("{gamePath}", GAME_FOLDER),
+    },
+    {
+      id: BUNDLE_ID,
+      name: BUNDLE_NAME,
+      priority: "high",
+      targetPath: path.join("{gamePath}", BUNDLE_PATH),
     },
     {
       id: BEPINEX_ID,
@@ -1452,6 +1465,54 @@ function installAssets(files) {
   const rootPath = path.dirname(modFile);
   const rootPrefix = rootPath === "." ? "" : rootPath + path.sep;
   const setModTypeInstruction = { type: "setmodtype", value: ASSETS_ID };
+
+  // Remove directories and anything that isn't in the rootPath.
+  const filtered = files.filter((file) => !file.endsWith(path.sep) && file.startsWith(rootPrefix));
+
+  const instructions = filtered.map((file) => {
+    return {
+      type: "copy",
+      source: file,
+      destination: path.join(file.substr(idx)),
+    };
+  });
+  instructions.push(setModTypeInstruction);
+  return Promise.resolve({ instructions });
+}
+
+//Installer Test for Addressables bundle files
+function testBundle(files, gameId) {
+  const isMod = files.some((file) => BUNDLE_EXTS.includes(path.extname(file).toLowerCase()));
+  let supported = gameId === spec.game.id && isMod;
+
+  // Test for a mod installer.
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Installer install Addressables bundle files
+function installBundle(files) {
+  //anchor on the shallowest bundle, so archives packed as Addressables/Base/, Base/ or loose all land in Base
+  const modFile = files
+    .filter((file) => BUNDLE_EXTS.includes(path.extname(file).toLowerCase()))
+    .sort((a, b) => a.split(path.sep).length - b.split(path.sep).length)[0];
+  const idx = modFile.lastIndexOf(path.basename(modFile));
+  const rootPath = path.dirname(modFile);
+  const rootPrefix = rootPath === "." ? "" : rootPath + path.sep;
+  const setModTypeInstruction = { type: "setmodtype", value: BUNDLE_ID };
 
   // Remove directories and anything that isn't in the rootPath.
   const filtered = files.filter((file) => !file.endsWith(path.sep) && file.startsWith(rootPrefix));
@@ -3120,6 +3181,7 @@ function applyGame(context, gameSpec) {
   context.registerInstaller(`${GAME_ID}-plugin`, 33, testPlugin, (files, workingDir) =>
     installPlugin(context.api, gameSpec, files, workingDir),
   );
+  context.registerInstaller(BUNDLE_ID, 34, testBundle, installBundle);
   if (hasTextureReplacer) {
     context.registerInstaller(TEXTURES_ID, 35, testTextures, installTextures);
   }

@@ -15,6 +15,7 @@ This extension adds Warhammer 40,000: Dawn of War IV modding support to Vortex M
 [*]ModKit Pack mods are recognised by a ".json" file.[/*]
 [*]BepInEx Plugin mods with a ".dll" file built for BepInEx install to the "DawnOfWar4\BepInEx\plugins\<ModName>" folder.[/*]
 [*]Plugin archives built for a different mod loader than the one installed are cancelled.[/*]
+[*]Addressables Bundle mods with a ".bundle" file install to the "Addressables\Base" folder.[/*]
 [*]Assets/Resources File mods with a ".assets", ".resource" or ".ress" file install to the "DawnOfWar4\DawnOfWar4_Data" folder.[/*]
 [*]Any other mod not described above installs to the "DawnOfWar4" folder.[/*]
 [*]Archives with a FOMOD installer (a "fomod" folder with ModuleConfig.xml) are handed to Vortex's built-in FOMOD installer instead.[/*]
@@ -122,6 +123,14 @@ MyPlugin.zip
 
   Common mistakes:
     - Shipping a plugin together with loader files, which makes the archive look like a loader install instead.
+
+========================================================================
+
+Addressables Bundle:
+
+Recognised when the archive contains a ".bundle" file.
+
+  Installs to: "Addressables\Base"
 
 ========================================================================
 

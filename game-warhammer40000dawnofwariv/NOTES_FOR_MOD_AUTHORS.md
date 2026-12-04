@@ -14,6 +14,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | Assembly Replacement Mods | a `GameAssembly.dll` file | `DawnOfWar4` |
 | ModKit Pack | a `.json` file | - |
 | BepInEx Plugin Mods | a `.dll` file built for BepInEx | `DawnOfWar4\BepInEx\plugins\<ModName>` |
+| Addressables Bundle | a `.bundle` file | `Addressables\Base` |
 | Asset Replacement Mods | a `.assets`, `.resource` or `.ress` file | `DawnOfWar4\DawnOfWar4_Data` |
 | Fallback Installer | anything not matched above | `DawnOfWar4` |
 
@@ -110,6 +111,12 @@ Installs to: `DawnOfWar4\BepInEx\plugins\<ModName>`
 **Common mistakes:**
 
 - Shipping a plugin together with loader files, which makes the archive look like a loader install instead.
+
+## Addressables Bundle
+
+Recognised when the archive contains a `.bundle` file.
+
+Installs to: `Addressables\Base`
 
 ## Asset Replacement Mods
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.2] - 2026-12-04
+
+- Added: installer and mod type for Addressables .bundle files, deployed to Addressables/Base
+
 ## [1.1.1] - 2026-12-03
 
 - Fixed: game version is now read correctly from the game's version.txt file
