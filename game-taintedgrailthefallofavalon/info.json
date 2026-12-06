@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/@nexusmods/vortex-api/schemas/info.schema.json",
+  "id": "taintedgrailthefallofavalon",
+  "gameId": 5886,
+  "modId": "XXX",
+  "name": "Game: Tainted Grail: The Fall of Avalon",
+  "author": "ChemBoy1",
+  "version": "1.0.0",
+  "description": "Vortex support for Tainted Grail: The Fall of Avalon",
+  "contributes": {
+    "games": {
+      "taintedgrailthefallofavalon": {
+        "nexusGameId": 5886,
+        "name": "Tainted Grail: The Fall of Avalon"
+      }
+    }
+  }
+}
