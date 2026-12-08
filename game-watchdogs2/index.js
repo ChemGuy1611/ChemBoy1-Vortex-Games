@@ -401,6 +401,7 @@ function getModPath() {
 } //*/
 
 //Set launcher requirements - always launch the exe directly, so the game gets its launch parameters (-eac_launcher). A Steam or Epic launch would drop them.
+//!audit-skip: store-id - EPICAPP_ID: epic launcher branch is deliberately off, the exe must launch directly to keep -eac_launcher
 async function requiresLauncher() {
   return Promise.resolve(undefined);
 }

@@ -8,7 +8,7 @@ Steam appinfo (steamcmd.net), and Microsoft Store catalog lookups, and logging.
 
 Usage:
     from vortex_utils import (
-        REPO_ROOT, PCGW_API, PCGW_USER_AGENT, NEXUS_USER_AGENT, EGDATA_API, EGDATA_SEARCH_PATH,
+        REPO_ROOT, PCGW_API, PCGW_USER_AGENT, NEXUS_USER_AGENT, EGDATA_API, EGDATA_API_KEY_NAME, EGDATA_SEARCH_PATH,
         EGDATA_SEARCH_COUNTRY, EGDATA_REQUEST_INTERVAL, EGDATA_TARPIT_WAIT, EGDATA_TARPIT_RETRIES, EgdataTarpitError,
         TITLE_IMAGES_DIR, BANNER_IMAGES_DIR, LISTS_DIR,
         GUI_FLAGS_PATH, GUI_STATS_PATH,
@@ -135,12 +135,17 @@ except ImportError:
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 PCGW_API    = "https://www.pcgamingwiki.com/w/api.php"
-EGDATA_API  = "https://api.egdata.app"
-# egdata retired POST /search in 2026 (HTTP 410 "DEPRECATED"). v2 takes the same
-# fields ("title", "offerType", "limit") and returns its hits under "offers". It is
-# a GET with a query string: a POST to it answers 303 pointing at that GET form.
-EGDATA_SEARCH_PATH = "/search/v2/search"
-EGDATA_SEARCH_COUNTRY = "US"  # the country egdata's own POST redirect fills in
+# egdata's versioned API. Every request needs a key (env var EGDATA_API_KEY, sent
+# as X-API-Key; keys come from https://devs.egdata.app). Replies wrap their payload
+# as {"data": ..., "meta": ...}. Limits: 120 requests/minute (search has its own
+# 120/minute bucket) and 100,000 per month. The unversioned routes it replaces
+# (/search/v2/search, /offers/{id}/items) answered keyless but were marked
+# deprecated in December 2026.
+EGDATA_API  = "https://api.egdata.app/v1"
+EGDATA_API_KEY_NAME = "EGDATA_API_KEY"
+# Search is a GET with a query string: "title", "offerType", "limit", "country".
+EGDATA_SEARCH_PATH = "/search"
+EGDATA_SEARCH_COUNTRY = "US"
 
 # PCGamingWiki requires a descriptive User-Agent with contact information and
 # rejects generic library defaults with HTTP 403. Sent on every PCGW request via
@@ -1114,10 +1119,11 @@ def get_ue_engine_version(game_name, debug=False):
 def egdata_search_queries(game_name):
     """Return the ordered list of title strings to try against egdata's search.
 
-    The retired v1 search returned zero results for any query containing an
-    apostrophe, hyphen, comma or underscore, so every name variant is also
-    offered as bare words, with each run of punctuation replaced by a space.
-    The v2 search (EGDATA_SEARCH_PATH) reversed that: punctuated titles hit,
+    egdata's original search (the retired keyless POST /search) returned zero
+    results for any query containing an apostrophe, hyphen, comma or underscore,
+    so every name variant is also offered as bare words, with each run of
+    punctuation replaced by a space. Later search routes, including the current
+    keyed one (EGDATA_SEARCH_PATH), reversed that: punctuated titles hit,
     and some bare-word forms ("Warhammer 40 000 Rogue Trader") now miss. The
     exact form is tried first, so the bare-word variants only act as a fallback.
     Built on top of name_lookup_variants(), so franchise-prefix, numeral and
@@ -1232,7 +1238,7 @@ EGDATA_LOOSE_OFFER_CAP = 40
 # minutes egdata "tarpits" a client: HTTP 204, empty body, header
 # x-egdata-mitigation: tarpit, each reply held back 3-5 s. Under load it can
 # also answer 200 with a JSON object that is not the requested data (a search
-# reply without "offers", an object where the items list belongs). urllib reads
+# reply without its offers list, an object where the items list belongs). urllib reads
 # both as success, so before this check they surfaced as parse errors or, worse,
 # as an empty search - which verify_epic_app_id reported as an unverified id.
 EGDATA_REQUEST_INTERVAL = 1.0  # seconds before every egdata request
@@ -1250,11 +1256,24 @@ def _egdata_json(path, valid=None):
     Every call waits EGDATA_REQUEST_INTERVAL first. A tarpit reply (HTTP 204, an
     empty body, or parsed JSON that fails the caller's valid(obj) check) waits
     EGDATA_TARPIT_WAIT seconds and retries, up to EGDATA_TARPIT_RETRIES times,
-    then raises EgdataTarpitError quoting the last body. Network errors, 429 and
-    5xx keep the shared _execute_with_retry handling.
+    then raises EgdataTarpitError quoting the last body. An HTTP 429 that outlasts
+    the short _execute_with_retry back-off gets the same long wait: egdata's
+    search throttle trips after a few dozen requests even at 1 s pacing and sends
+    no Retry-After. Network errors and 5xx keep the shared _execute_with_retry
+    handling.
+
+    The API key (EGDATA_API_KEY_NAME) goes in the X-API-Key header. A missing key
+    raises RuntimeError naming the variable, and a rejected one surfaces as HTTP
+    401, so neither can pass for "not on Epic".
     """
+    key = get_api_key(EGDATA_API_KEY_NAME)
+    if not key:
+        raise RuntimeError(
+            f"{EGDATA_API_KEY_NAME} is not set (environment or HKCU registry). "
+            f"Get a key at https://devs.egdata.app"
+        )
     url = f"{EGDATA_API}{path}"
-    headers = {"User-Agent": "Mozilla/5.0"}
+    headers = {"User-Agent": "Mozilla/5.0", "X-API-Key": key}
 
     def _do():
         req = urllib.request.Request(url, headers=headers)
@@ -1263,7 +1282,13 @@ def _egdata_json(path, valid=None):
 
     for attempt in range(EGDATA_TARPIT_RETRIES + 1):
         time.sleep(EGDATA_TARPIT_WAIT if attempt else EGDATA_REQUEST_INTERVAL)
-        status, raw = _execute_with_retry(_do)
+        try:
+            status, raw = _execute_with_retry(_do)
+        except urllib.error.HTTPError as err:
+            if err.code != 429:
+                raise
+            status, raw = 429, b""
+            continue
         if status == 204 or not raw.strip():
             continue
         obj = json.loads(raw.decode("utf-8"))
@@ -1276,23 +1301,27 @@ def _egdata_json(path, valid=None):
 
 
 def _egdata_search(title, offer_type=None, limit=5):
-    """GET the v2 search and return its offers list. No offerType = every offer type."""
+    """GET the search and return its offers list. No offerType = every offer type."""
     params = {"country": EGDATA_SEARCH_COUNTRY, "limit": limit, "title": title}
     if offer_type:
         params["offerType"] = offer_type
-    # A zero-hit search still carries "offers": []. A reply without it, or one whose
-    # meta says the search timed out, is not an answer and is retried.
+    # A zero-hit search still carries "data": []. A reply without it, or one whose
+    # meta.result says the search timed out, is not an answer and is retried.
     reply = _egdata_json(
         f"{EGDATA_SEARCH_PATH}?{urllib.parse.urlencode(params)}",
-        valid=lambda obj: (isinstance(obj, dict) and isinstance(obj.get("offers"), list)
-                           and not (obj.get("meta") or {}).get("timed_out")),
+        valid=lambda obj: (isinstance(obj, dict) and isinstance(obj.get("data"), list)
+                           and not ((obj.get("meta") or {}).get("result") or {}).get("timedOut")),
     )
-    return reply["offers"]
+    return reply["data"]
 
 
 def _egdata_offer_items(offer_id):
     """Return an offer's items list (GET /offers/{id}/items)."""
-    return _egdata_json(f"/offers/{offer_id}/items", valid=lambda obj: isinstance(obj, list))
+    reply = _egdata_json(
+        f"/offers/{offer_id}/items",
+        valid=lambda obj: isinstance(obj, dict) and isinstance(obj.get("data"), list),
+    )
+    return reply["data"]
 
 
 def _egdata_offer_app_ids(offer_id):

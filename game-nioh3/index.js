@@ -2,8 +2,8 @@
 Name: Nioh 3 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.0.5
-Date: 2026-11-23
+Version: 1.1.0
+Date: 2026-12-08
 ///////////////////////////////////////////*/
 
 //Import libraries
@@ -28,10 +28,10 @@ const STEAMAPP_ID = "3681010";
 const STEAMAPP_ID_DEMO = "4198760";
 const EPICAPP_ID = null;
 const GOGAPP_ID = null;
-const XBOXAPP_ID = null;
-const XBOXEXECNAME = null;
-const XBOX_PUB_ID = ""; //get from Save folder. '8wekyb3d8bbwe' if published by Microsoft
-const DISCOVERY_IDS_ACTIVE = [STEAMAPP_ID, STEAMAPP_ID_DEMO]; // UPDATE THIS WITH ALL VALID IDs
+const XBOXAPP_ID = "946B6A6E.NIOH300000000000"; //resolved via MS Store catalog (product 9p97zmgbtpds)
+const XBOXEXECNAME = "GDKStubGame"; //resolved via MS Store catalog - verify against a live install (appxmanifest.xml)
+const XBOX_PUB_ID = "dkffhzhmh6pmy"; //get from Save folder. '8wekyb3d8bbwe' if published by Microsoft
+const DISCOVERY_IDS_ACTIVE = [STEAMAPP_ID, XBOXAPP_ID, STEAMAPP_ID_DEMO]; // UPDATE THIS WITH ALL VALID IDs
 const GAME_NAME = "Nioh 3";
 const GAME_NAME_SHORT = "Nioh 3";
 const EXEC = "Nioh3.exe";
@@ -51,6 +51,9 @@ const rootInstaller = false; //enable root installer. Set false if you need to a
 const fallbackInstaller = true; //enable fallback installer. Set false if you need to avoid installer collisions
 const setupNotification = true; //enable to show the user a notification with special instructions (specify below)
 const hasUserIdFolder = false; //true if there is a folder in the Save path that is a user ID that must be read (i.e. Steam ID)
+let hasXbox = false; //toggle for Xbox version logic
+if (DISCOVERY_IDS_ACTIVE.includes(XBOXAPP_ID)) hasXbox = true;
+const multiExe = false; //set to true if there are multiple executable names
 
 const debug = false; //toggle for debug mode
 
@@ -175,7 +178,7 @@ const SAVE_EXTS = [".XXX"];
 const SAVE_FILES = ["XXX"];
 
 const MOD_PATH_DEFAULT = ".";
-const REQ_FILE = EXEC;
+const REQ_FILE = DATA_FOLDER; //"archive" is in every version; the Xbox root holds gamelaunchhelper.exe instead of the Steam exe
 const PARAMETERS_STRING = "";
 const PARAMETERS = [PARAMETERS_STRING];
 
@@ -441,7 +444,10 @@ async function requiresLauncher(gamePath, store) {
 
 //Get correct executable for game version
 function getExecutable(discoveryPath) {
-  if (statCheckSync(discoveryPath, EXEC_XBOX)) {
+  if (!multiExe && !hasXbox) {
+    return EXEC;
+  }
+  if (hasXbox && statCheckSync(discoveryPath, EXEC_XBOX)) {
     GAME_VERSION = "xbox";
     return EXEC_XBOX;
   }
@@ -452,8 +458,11 @@ function getExecutable(discoveryPath) {
 
 //Get correct game version
 async function setGameVersion(gamePath) {
-  const CHECK = await statCheckAsync(gamePath, EXEC_XBOX);
-  if (CHECK) {
+  if (!multiExe && !hasXbox) {
+    GAME_VERSION = "default";
+    return GAME_VERSION;
+  }
+  if (await statCheckAsync(gamePath, EXEC_XBOX)) {
     GAME_VERSION = "xbox";
     return GAME_VERSION;
   } else {
@@ -1873,7 +1882,9 @@ async function setup(discovery, api, gameSpec) {
   STAGING_FOLDER = selectors.installPathForGame(state, GAME_ID);
   DOWNLOAD_FOLDER = selectors.downloadPathForGame(state, GAME_ID);
   // ASYNC CODE //////////////////////////////////////////
-  //GAME_VERSION = await setGameVersion(GAME_PATH);
+  if (hasXbox || multiExe) {
+    GAME_VERSION = await setGameVersion(GAME_PATH);
+  }
   if (setupNotification) {
     setupNotify(api);
   }
@@ -1905,12 +1916,11 @@ function applyGame(context, gameSpec) {
     //register game
     ...gameSpec.game,
     queryPath: makeFindGame(context.api, gameSpec),
-    executable: () => gameSpec.game.executable,
-    //executable: getExecutable,
+    executable: getExecutable,
     queryModPath: makeGetModPath(context.api, gameSpec),
     requiresLauncher: requiresLauncher,
     setup: async (discovery) => await setup(discovery, context.api, gameSpec),
-    //getGameVersion: resolveGameVersion,
+    getGameVersion: resolveGameVersion,
     supportedTools: tools,
   };
   context.registerGame(game);

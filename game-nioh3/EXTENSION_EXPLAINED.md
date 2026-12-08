@@ -23,6 +23,7 @@
 ## Supported Stores
 
 - **Steam** — `3681010`
+- **Xbox / Microsoft Store** — `946B6A6E.NIOH300000000000`
 
 ## Feature Flags
 
@@ -36,6 +37,8 @@
 | `fallbackInstaller` | `true` | enable fallback installer. Set false if you need to avoid installer collisions |
 | `setupNotification` | `true` | enable to show the user a notification with special instructions (specify below) |
 | `hasUserIdFolder` | `false` | true if there is a folder in the Save path that is a user ID that must be read (i.e. Steam ID) |
+| `hasXbox` | `false` | toggle for Xbox version logic |
+| `multiExe` | `false` | set to true if there are multiple executable names |
 | `debug` | `false` | toggle for debug mode |
 
 ## Mod Types
@@ -105,5 +108,6 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 - **Purge Hook** (`did-purge`) — runs custom logic when mods are purged.
 - **Auto-Downloader** — can automatically download required tools (mod loader, managers, etc.).
 - **FOMOD Awareness** — installers check for and skip `fomod/ModuleConfig.xml` to avoid conflicts with the built-in FOMOD installer.
+- **Xbox Game Pass Support** — detects Xbox version of the game and adjusts executable/launcher accordingly.
 - **Registry Lookup** — uses Windows registry for game detection or configuration paths.
 - **Version Detection** — detects game version (Steam/Xbox/GOG/Demo) and adjusts paths accordingly.

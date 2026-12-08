@@ -157,6 +157,7 @@ Set all of these under `HKEY_CURRENT_USER\Environment` (i.e. user-level, not sys
 | `STEAM_API_KEY`       | Your Steam Web API key   | `new_extension.py` (Steam app info lookups)                                                |
 | `STEAM_USER_ID`       | Your Steam 64-bit ID     | `new_extension.py`                                                                         |
 | `STEAMGRIDDB_API_KEY` | Your SteamGridDB API key | `fetch_cover_art.py`                                                                       |
+| `EGDATA_API_KEY`      | Your egdata.app API key (from devs.egdata.app) | `new_extension.py` (Epic id lookup), `patch_extensions.py` (`--resolve` / `--verify` for Epic) |
 
 API keys are read via `os.environ.get()` first, then `HKEY_CURRENT_USER\Environment` registry fallback. Do not hardcode them.
 
@@ -197,7 +198,7 @@ npm test
 python -c "import os; p=os.path.join(os.environ.get('APPDATA',''), 'Vortex', 'temp', 'nexus_gamelist.json'); print('game list OK' if os.path.exists(p) else 'MISSING: ' + p)"
 
 # Check env vars
-python -c "import os; [print(k, '=', 'SET' if os.environ.get(k) else 'MISSING') for k in ['NEXUS_API_KEY','STEAM_API_KEY','STEAM_USER_ID','STEAMGRIDDB_API_KEY']]"
+python -c "import os; [print(k, '=', 'SET' if os.environ.get(k) else 'MISSING') for k in ['NEXUS_API_KEY','STEAM_API_KEY','STEAM_USER_ID','STEAMGRIDDB_API_KEY','EGDATA_API_KEY']]"
 ```
 
 ---

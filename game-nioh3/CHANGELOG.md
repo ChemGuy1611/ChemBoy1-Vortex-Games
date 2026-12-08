@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.0] - 2026-12-08
+
+- Added: Support for the Xbox (Microsoft Store / Game Pass) version of the game.
+
 ## [1.0.5] - 2026-11-23
 
 - Changed: Updated the extension's info.json to the latest Vortex format.
