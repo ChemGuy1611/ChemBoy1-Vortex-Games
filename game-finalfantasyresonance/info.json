@@ -5,7 +5,7 @@
   "modId": 2510,
   "name": "Game: FINAL FANTASY RESONANCE",
   "author": "ChemBoy1",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Vortex support for FINAL FANTASY RESONANCE",
   "contributes": {
     "games": {

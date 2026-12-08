@@ -2,8 +2,8 @@
 Name: FINAL FANTASY RESONANCE Vortex Extension
 Structure: Unreal Engine 4-5 Game
 Author: ChemBoy1
-Version: 1.2.2
-Date: 2026-11-23
+Version: 1.2.3
+Date: 2026-12-06
 Notes:
 -
 ////////////////////////////////////////////////*/
@@ -436,6 +436,7 @@ const MODDINGTOOLS_INSTALLER = "FFRModdingToolsSetup.exe"; //what the Nexus file
 const MODDINGTOOLS_PAGE_NO = 1;
 const MODDINGTOOLS_FILE_NO = 238;
 const MODDINGTOOLS_EXCLUDE_STRING = "Linux"; //the page also publishes a Linux/Steam Deck .zip build
+const MODDINGTOOLS_FILE_PATTERN = /\.exe$/i; //only the installer is an .exe - keeps the Portable and Linux .zip builds out
 //The installer is a per-user NSIS setup (no admin rights), registered under HKCU like any
 //other app. InstallLocation is stored wrapped in quotes.
 const MODDINGTOOLS_REG_HIVE = "HKEY_CURRENT_USER";
@@ -455,10 +456,13 @@ const MODDINGTOOLS_REQUIREMENTS = [
     nexusDomain: GAME_ID,
     nexusFileId: MODDINGTOOLS_FILE_NO, //fallback only, for when the file listing cannot be read
     //Accept every category a file can be uploaded as (MAIN/OPTIONAL/MISCELLANEOUS) and none of
-    //the states a superseded file falls into (UPDATE/OLD_VERSION/ARCHIVED). The exclude string
-    //keeps the Linux/Steam Deck build out whichever of those categories it is filed under.
+    //the states a superseded file falls into (UPDATE/OLD_VERSION/ARCHIVED). The exclude string and
+    //the .exe pattern keep the Linux/Steam Deck and Portable .zip builds out whichever of those
+    //categories they are filed under - the Portable zip is uploaded right after the installer, so
+    //without the pattern it is the newest allowed file and gets staged as the installer.
     nexusCategoryId: [1, 3, 5],
     nexusFileExclude: MODDINGTOOLS_EXCLUDE_STRING,
+    nexusFilePattern: MODDINGTOOLS_FILE_PATTERN,
     modType: MODDINGTOOLS_ID,
     assemblyFileName: MODDINGTOOLS_INSTALLER,
     directCopyAsMod: true,
@@ -3793,6 +3797,39 @@ function applyGame(context, gameSpec) {
       GAME_PATH = getDiscoveryPath(context.api);
       try {
         window.api.shell.openFile(path.join(GAME_PATH, FFRSPACK_PATH));
+      } catch (err) {
+        context.api.showErrorNotification("Failed to open the file or folder", err, {
+          allowReport: false,
+        });
+      }
+    },
+    () => {
+      const state = context.api.getState();
+      const gameId = selectors.activeGameId(state);
+      return gameId === GAME_ID;
+    },
+  );
+  context.registerAction(
+    "mod-icons",
+    300,
+    "open-ext",
+    {},
+    `Open ${MODDINGTOOLS_NAME} Folder`,
+    async () => {
+      const TOOL_PATH = getModdingToolsPath();
+      try {
+        await fsp.stat(TOOL_PATH);
+      } catch {
+        context.api.sendNotification({
+          id: `${GAME_ID}-moddingtools-folder-missing`,
+          type: "warning",
+          message: `${MODDINGTOOLS_NAME} is not installed. Use the Download ${MODDINGTOOLS_NAME} button to install it.`,
+          allowSuppress: true,
+        });
+        return;
+      }
+      try {
+        window.api.shell.openFile(TOOL_PATH);
       } catch (err) {
         context.api.showErrorNotification("Failed to open the file or folder", err, {
           allowReport: false,

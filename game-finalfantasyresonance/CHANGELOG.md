@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.3] - 2026-12-06
+
+- Fixed: Downloading FFR Modding Tools now always gets the installer. It could grab the Portable build instead, which then failed to run.
+- Added: "Open FFR Modding Tools Folder" button in the Mods tab.
+
 ## [1.2.2] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.
