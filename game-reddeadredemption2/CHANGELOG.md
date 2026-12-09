@@ -1,5 +1,9 @@
 # Changelog
 
+## Planned Improvements (Not Yet Released)
+
+- Removed: the OpenIV tool and the official extension's "DLC Pack (OpenIV)" mod type. Vortex no longer needs the "mods\x64\dlcpacks" folder to be writable.
+
 ## [1.4.0] - 2026-12-02
 
 - Added an "ASI Configs" page that lists the .ini config files of your ASI mods, with a button to open each file in your text editor.

@@ -235,9 +235,6 @@ const ASICONFIG_ICON =
 //mod types of the official Nexus Mods "Red Dead Redemption 2 Support" extension - kept registered so mods installed with it still deploy and purge where they did
 const LEGACY_ASI_ID = `${GAME_ID}asi`;
 const LEGACY_ASI_NAME = "ASI (Official Extension)";
-const LEGACY_DLC_ID = `${GAME_ID}dlc`;
-const LEGACY_DLC_NAME = "DLC Pack (OpenIV)";
-const LEGACY_DLC_PATH = path.join("mods", "x64", "dlcpacks");
 const LEGACY_MODTYPES = [
   { id: LEGACY_ASI_ID, name: LEGACY_ASI_NAME, targetPath: "{gamePath}" },
   {
@@ -245,22 +242,12 @@ const LEGACY_MODTYPES = [
     name: DOTNET_NAME,
     targetPath: path.join("{gamePath}", DOTNET_PATH),
   },
-  {
-    id: LEGACY_DLC_ID,
-    name: LEGACY_DLC_NAME,
-    targetPath: path.join("{gamePath}", LEGACY_DLC_PATH),
-  },
 ];
 const LEGACY_MOD_PATH = path.join("mods", "source", "content"); //default mod folder of the official extension
 const LEGACY_MANIFEST_FILE = "vortex.deployment.json";
 
 const OFFICIAL_EXT_MOD_ID = 68; //Nexus Mods page of the official "Red Dead Redemption 2 Support" extension
 const OFFICIAL_EXT_NAME = "Red Dead Redemption 2 Support";
-const OPENIV_ID = "OpenIV"; //same tool id as the official extension, so a user's tool settings carry over
-const OPENIV_NAME = "OpenIV";
-const OPENIV_PATH = path.join(LOCALAPPDATA, "New Technology Studio", "Apps", "OpenIV");
-const OPENIV_EXEC = "OpenIV.exe";
-const OPENIV_PARAMETERS = ["-core.game:rdr2"];
 
 //razedmods.com downloads - optional, only installed from the toolbar button
 const { downloadRazedMods, checkForRazedModsUpdate } = require("./razedmods_downloader");
@@ -320,7 +307,7 @@ let MOD_PATH_DEFAULT = "."; //mods without a mod type deploy to the game folder,
 const PARAMETERS_STRING = "-scOfflineOnly"; //keeps the game out of Red Dead Online while mods are loaded
 const PARAMETERS = [PARAMETERS_STRING];
 
-let MODTYPE_FOLDERS = [BINARIES_PATH, DOTNET_PATH, LEGACY_DLC_PATH];
+let MODTYPE_FOLDERS = [BINARIES_PATH, DOTNET_PATH];
 if (needsModInstaller) MODTYPE_FOLDERS.push(MOD_PATH);
 const IGNORE_CONFLICTS = [
   path.join("**", "CHANGELOG.md"),
@@ -434,16 +421,6 @@ const tools = [
     detach: true,
     //defaultPrimary: true,
     parameters: PARAMETERS,
-  }, //*/
-  {
-    id: OPENIV_ID,
-    name: OPENIV_NAME,
-    queryPath: () => OPENIV_PATH,
-    executable: () => OPENIV_EXEC,
-    requiredFiles: [OPENIV_EXEC],
-    relative: false,
-    detach: true,
-    parameters: OPENIV_PARAMETERS,
   }, //*/
   {
     id: MODMANAGER_ID,
