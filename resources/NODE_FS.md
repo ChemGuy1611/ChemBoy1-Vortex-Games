@@ -84,6 +84,20 @@ then launches an elevated helper that walks up the tree calling `ensureDir` + `p
 'rwx')` at each level. This is precisely the _"create a mod folder inside the game install"_ call —
 `setup` / `prepareForModding` — and there is no native substitute for the elevation. Keep it.
 
+**The elevated repair is broken in packaged Vortex 2.12.0** (confirmed on two machines, still the
+case on upstream master). The helper runs `Vortex.exe` with `ELECTRON_RUN_AS_NODE=1`, and its
+module search path is only `resources\app.asar.unpacked\node_modules`. `permissions` (plain
+JavaScript) and the JavaScript half of `winapi-bindings` are packed inside `app.asar` and not in the
+build's `asarUnpack` list (only `json-socket` and `**/*.node` binaries are), so every elevated grant
+dies with `Cannot find module 'permissions'` right after the user accepts UAC. Node mode can still
+read `app.asar`: with `resources\app.asar\node_modules` on the search path, both modules load. The same failure hits the
+unlock path behind a deploy-time `EPERM` (`failed to link … EPERM: operation not permitted, link`),
+which is why a user can accept the prompt and still get the error. Until Vortex ships the fix, the
+user has to grant access by hand from an elevated prompt. What worked on a game folder that only
+gave users read access: grant Authenticated Users Modify on the folder **above** the game folder,
+`icacls "<parent of game folder>" /grant "*S-1-5-11:(OI)(CI)M" /T`. A per-user grant on the game
+folder itself let the existing folders deploy, but new subfolders created later still failed.
+
 ```js
 await vfs.ensureDirWritableAsync(path.join(GAME_PATH, MOD_PATH));
 ```

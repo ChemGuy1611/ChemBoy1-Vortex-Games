@@ -2,8 +2,8 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.4.0
-Date: 2026-12-02
+Version: 1.5.0
+Date: 2026-12-09
 Notes:
 -
 ///////////////////////////////////////////*/
@@ -191,7 +191,7 @@ const ASIPLUGIN_ID = `${GAME_ID}-asiplugin`;
 const ASIPLUGIN_NAME = "ASI Plugin";
 const ASIPLUGIN_EXTS = [".asi"];
 
-//ScriptHookRDR2 .NET scripts - same mod type id as the official extension, so .NET mods installed with it keep their type
+//ScriptHookRDR2 .NET scripts - same mod type id as the previous RDR2 extension, so .NET mods installed with it keep their type
 const DOTNET_ID = `${GAME_ID}dotnet`;
 const DOTNET_NAME = ".NET Script";
 const DOTNET_PATH = "scripts";
@@ -232,9 +232,9 @@ const ASICONFIG_SKIP_FOLDERS = [
 const ASICONFIG_ICON =
   "M6 2C4.89 2 4 2.9 4 4V20C4 21.11 4.89 22 6 22H12V20H6V4H13V9H18V12H20V8L14 2M18 14C17.87 14 17.76 14.09 17.74 14.21L17.55 15.53C17.25 15.66 16.96 15.82 16.7 16L15.46 15.5C15.35 15.5 15.22 15.5 15.15 15.63L14.15 17.36C14.09 17.47 14.11 17.6 14.21 17.68L15.27 18.5C15.25 18.67 15.24 18.83 15.24 19C15.24 19.17 15.25 19.33 15.27 19.5L14.21 20.32C14.12 20.4 14.09 20.53 14.15 20.64L15.15 22.37C15.21 22.5 15.34 22.5 15.46 22.5L16.7 22C16.96 22.18 17.24 22.35 17.55 22.47L17.74 23.79C17.76 23.91 17.86 24 18 24H20C20.11 24 20.22 23.91 20.24 23.79L20.43 22.47C20.73 22.34 21 22.18 21.27 22L22.5 22.5C22.63 22.5 22.76 22.5 22.83 22.37L23.83 20.64C23.89 20.53 23.86 20.4 23.77 20.32L22.7 19.5C22.72 19.33 22.74 19.17 22.74 19C22.74 18.83 22.73 18.67 22.7 18.5L23.76 17.68C23.85 17.6 23.88 17.47 23.82 17.36L22.82 15.63C22.76 15.5 22.63 15.5 22.5 15.5L21.27 16C21 15.82 20.73 15.65 20.42 15.53L20.23 14.21C20.22 14.09 20.11 14 20 14M19 17.5C19.83 17.5 20.5 18.17 20.5 19C20.5 19.83 19.83 20.5 19 20.5C18.16 20.5 17.5 19.83 17.5 19C17.5 18.17 18.17 17.5 19 17.5Z"; //mdi-file-cog-outline
 
-//mod types of the official Nexus Mods "Red Dead Redemption 2 Support" extension - kept registered so mods installed with it still deploy and purge where they did
+//mod types of the previous RDR2 extension - kept registered so mods installed with it still deploy and purge where they did
 const LEGACY_ASI_ID = `${GAME_ID}asi`;
-const LEGACY_ASI_NAME = "ASI (Official Extension)";
+const LEGACY_ASI_NAME = "ASI (Previous Extension)";
 const LEGACY_MODTYPES = [
   { id: LEGACY_ASI_ID, name: LEGACY_ASI_NAME, targetPath: "{gamePath}" },
   {
@@ -243,11 +243,9 @@ const LEGACY_MODTYPES = [
     targetPath: path.join("{gamePath}", DOTNET_PATH),
   },
 ];
-const LEGACY_MOD_PATH = path.join("mods", "source", "content"); //default mod folder of the official extension
+const LEGACY_MOD_PATH = path.join("mods", "source", "content"); //default mod folder of the previous RDR2 extension
 const LEGACY_MANIFEST_FILE = "vortex.deployment.json";
 
-const OFFICIAL_EXT_MOD_ID = 68; //Nexus Mods page of the official "Red Dead Redemption 2 Support" extension
-const OFFICIAL_EXT_NAME = "Red Dead Redemption 2 Support";
 
 //razedmods.com downloads - optional, only installed from the toolbar button
 const { downloadRazedMods, checkForRazedModsUpdate } = require("./razedmods_downloader");
@@ -1919,34 +1917,6 @@ function openModLoaderPage(api) {
   openRdr2ModsFilePage(api, spec, RDR2MODS_BROWSER_CONFIG, MODLOADER_BROWSE_KEY);
 }
 
-//The official extension registers the same game. While it is enabled, Vortex runs its game setup and installers
-//instead of this extension's, so mods install to the wrong places. Checked on game activation, not in setup(),
-//because this extension's setup() does not run while the official one wins.
-function officialExtensionNotify(api) {
-  const extensions = api.getState().app?.extensions ?? {};
-  const official = Object.values(extensions).find(
-    (ext) =>
-      ext?.enabled === true &&
-      ext?.remove !== true &&
-      (ext?.modId === OFFICIAL_EXT_MOD_ID || ext?.name === OFFICIAL_EXT_NAME),
-  );
-  if (official === undefined) return;
-  api.sendNotification({
-    id: `${GAME_ID}-official-extension`,
-    type: "warning",
-    message: `Disable the official "${OFFICIAL_EXT_NAME}" extension. It replaces this extension's Red Dead Redemption 2 support, so mods install to the wrong places.`,
-    actions: [
-      {
-        title: "Open Extensions",
-        action: (dismiss) => {
-          api.events.emit("show-main-page", "Extensions");
-          dismiss();
-        },
-      },
-    ],
-  });
-}
-
 //Tell the user Lenny's Mod Loader is missing. It cannot be installed automatically - rdr2mods.com only lets a real browser session download.
 function modLoaderNotify(api) {
   api.sendNotification({
@@ -2077,8 +2047,8 @@ function partitionCheckNotify(api) {
   });
 }
 
-//Move mods installed with the official RDR2 extension onto this extension's mod types.
-//The official types stay registered and deploy first, so the next deployment removes their old files before the new types deploy them again.
+//Move mods installed with the previous RDR2 extension onto this extension's mod types.
+//The old types stay registered and deploy first, so the next deployment removes their old files before the new types deploy them again.
 async function migrateLegacyMods(api) {
   const state = api.getState();
   const mods = state.persistent.mods[GAME_ID] || {};
@@ -2098,7 +2068,7 @@ async function migrateLegacyMods(api) {
       log("warn", `Could not read the files of mod "${mod.id}" to change its mod type: ${err}`);
       continue;
     }
-    //the official extension typed every mod with a .dll and no game assets as a .NET script, including ScriptHook itself
+    //the previous extension typed every mod with a .dll and no game assets as a .NET script, including ScriptHook itself
     let newType = undefined;
     if (files.some((file) => MODLOADER_FILES.includes(file))) newType = MODLOADER_ID;
     else if (files.some((file) => SCRIPTHOOK_FILES.includes(file))) newType = SCRIPTHOOK_ID;
@@ -2110,16 +2080,16 @@ async function migrateLegacyMods(api) {
   const count = batch.length;
   batch.push(actions.setDeploymentNecessary(GAME_ID, true));
   util.batchDispatch(api.store, batch);
-  log("info", `Changed the mod type of ${count} mod(s) installed with the official RDR2 extension`);
+  log("info", `Changed the mod type of ${count} mod(s) installed with the previous RDR2 extension`);
   api.sendNotification({
     id: `${GAME_ID}-legacy-migrated`,
     type: "info",
-    message: `Updated ${count} mod(s) installed with the official RDR2 extension. Deploy to apply.`,
+    message: `Updated ${count} mod(s) installed with the previous RDR2 extension. Deploy to apply.`,
     displayMS: 10000,
   });
 }
 
-//Remove the files the official RDR2 extension deployed to its own mod folder, then its manifest
+//Remove the files the previous RDR2 extension deployed to its own mod folder, then its manifest
 async function cleanLegacyModPath(api, gamePath, files) {
   const basePath = path.join(gamePath, LEGACY_MOD_PATH);
   let removed = 0;
@@ -2137,7 +2107,7 @@ async function cleanLegacyModPath(api, gamePath, files) {
     await fsp.unlink(path.join(basePath, LEGACY_MANIFEST_FILE));
   } catch (err) {
     api.showErrorNotification(
-      "Failed to remove the official extension's deployment manifest",
+      "Failed to remove the previous extension's deployment manifest",
       err,
       {
         allowReport: false,
@@ -2145,10 +2115,10 @@ async function cleanLegacyModPath(api, gamePath, files) {
     );
     return;
   }
-  log("info", `Removed ${removed} file(s) the official RDR2 extension deployed to "${basePath}"`);
+  log("info", `Removed ${removed} file(s) the previous RDR2 extension deployed to "${basePath}"`);
 }
 
-//Mods the official RDR2 extension deployed to its own mod folder do not work there - list them so the user can reinstall them
+//Mods the previous RDR2 extension deployed to its own mod folder do not work there - list them so the user can reinstall them
 async function legacyModPathNotify(api, gamePath) {
   let manifest;
   try {
@@ -2156,7 +2126,7 @@ async function legacyModPathNotify(api, gamePath) {
       await fsp.readFile(path.join(gamePath, LEGACY_MOD_PATH, LEGACY_MANIFEST_FILE), "utf8"),
     );
   } catch {
-    return; //official extension never deployed there
+    return; //previous extension never deployed there
   }
   const files = manifest?.files ?? [];
   if (files.length === 0) return;
@@ -2166,7 +2136,7 @@ async function legacyModPathNotify(api, gamePath) {
     return mod !== undefined ? util.renderModName(mod) : source;
   });
   const NOTIF_ID = `${GAME_ID}-legacy-modpath`;
-  const MESSAGE = "Mods installed with the official RDR2 extension need reinstalling";
+  const MESSAGE = "Mods installed with the previous RDR2 extension need reinstalling";
   api.sendNotification({
     id: NOTIF_ID,
     type: "warning",
@@ -2181,11 +2151,11 @@ async function legacyModPathNotify(api, gamePath) {
             MESSAGE,
             {
               text:
-                `The official Red Dead Redemption 2 extension deployed these mods to "${LEGACY_MOD_PATH}", ` +
+                `The previous Red Dead Redemption 2 extension deployed these mods to "${LEGACY_MOD_PATH}", ` +
                 `where the game never loads them:\n\n` +
                 names.map((name) => `- ${name}`).join("\n") +
                 `\n\nSelect them on the Mods page and use Reinstall so this extension can install them correctly.\n\n` +
-                `"Clean Up" removes the files the official extension left in "${LEGACY_MOD_PATH}". ` +
+                `"Clean Up" removes the files the previous extension left in "${LEGACY_MOD_PATH}". ` +
                 `Your installed mods are not affected.`,
             },
             [{ label: "Close" }, { label: "Clean Up" }],
@@ -2725,7 +2695,7 @@ function applyGame(context, gameSpec) {
     customItemRenderer: LoadOrderItemRenderer,
   });
 
-  //register the official RDR2 extension's mod types FIRST - mod types deploy in registration order,
+  //register the previous RDR2 extension's mod types FIRST - mod types deploy in registration order,
   //so once their mods move to this extension's types, the old files are removed before the new types deploy them
   LEGACY_MODTYPES.forEach((type, idx) => {
     context.registerModType(
@@ -4037,7 +4007,6 @@ function main(context) {
     }
     api.events.on("gamemode-activated", (gameId) => {
       if (gameId !== GAME_ID) return;
-      officialExtensionNotify(api);
       //reading the load order creates mods.xml when it is missing - covers starting the game without opening the page
       deserializeLoadOrder({ api }).catch((err) =>
         log("warn", `[${GAME_ID}] Could not read the load order: ${err}`),

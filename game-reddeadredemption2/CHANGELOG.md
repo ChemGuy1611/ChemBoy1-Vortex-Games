@@ -1,8 +1,9 @@
 # Changelog
 
-## Planned Improvements (Not Yet Released)
+## [1.5.0] - 2026-12-09
 
 - Removed: the OpenIV tool and the official extension's "DLC Pack (OpenIV)" mod type. Vortex no longer needs the "mods\x64\dlcpacks" folder to be writable.
+- Removed: the warning to disable the old "Red Dead Redemption 2 Support" extension, now that this is the official extension. Mods installed with the previous extension still move over automatically.
 
 ## [1.4.0] - 2026-12-02
 
