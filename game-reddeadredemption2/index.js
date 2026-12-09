@@ -2,7 +2,7 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.5.0
+Version: 1.5.2
 Date: 2026-12-09
 Notes:
 -
@@ -246,7 +246,6 @@ const LEGACY_MODTYPES = [
 const LEGACY_MOD_PATH = path.join("mods", "source", "content"); //default mod folder of the previous RDR2 extension
 const LEGACY_MANIFEST_FILE = "vortex.deployment.json";
 
-
 //razedmods.com downloads - optional, only installed from the toolbar button
 const { downloadRazedMods, checkForRazedModsUpdate } = require("./razedmods_downloader");
 const VISUALREDEMPTION_NAME = "Visual Redemption";
@@ -303,7 +302,7 @@ const CONFIG_FILES = ["system.xml"];
 let MOD_PATH_DEFAULT = "."; //mods without a mod type deploy to the game folder, not "lml"
 //if (!needsModInstaller) MOD_PATH_DEFAULT = '.';
 const PARAMETERS_STRING = "-scOfflineOnly"; //keeps the game out of Red Dead Online while mods are loaded
-const PARAMETERS = [PARAMETERS_STRING];
+const PARAMETERS = PARAMETERS_STRING === "" ? [] : [PARAMETERS_STRING];
 
 let MODTYPE_FOLDERS = [BINARIES_PATH, DOTNET_PATH];
 if (needsModInstaller) MODTYPE_FOLDERS.push(MOD_PATH);
@@ -528,7 +527,7 @@ async function requiresLauncher(gamePath, store) {
       launcher: "epic",
       addInfo: {
         appId: EPICAPP_ID,
-        //parameters: PARAMETERS,
+        parameters: PARAMETERS,
         //launchType: 'gamestore',
       },
     });
@@ -1562,12 +1561,30 @@ function lmlWrapperRoot(files) {
   return hasPayload ? lmlFolder : undefined;
 }
 
+//The root folder ("x64", "RampageFiles"...) to install from as a Root mod. One inside LML mod content - under "lml",
+//"replace" or "stream", or below a folder holding an install.xml (1688's "Online Content Unlocker\x64") - belongs to
+//that LML mod, not the game folder, and is skipped.
+function rootMarkerFolder(files) {
+  const ROOT_FOLDERS_LOWER = ROOT_FOLDERS.map((str) => str.toLowerCase());
+  const LML_CONTENT_FOLDERS = [...ROOT_LML_FOLDERS, ...MOD_SHARED_FOLDERS];
+  const modDirs = files
+    .filter((file) => MOD_FILES.includes(path.basename(file).toLowerCase()))
+    .map((file) => {
+      const dir = path.dirname(file);
+      return dir === "." ? "" : dir.toLowerCase() + path.sep;
+    });
+  return files.find((file) => {
+    if (!ROOT_FOLDERS_LOWER.includes(path.basename(file).toLowerCase())) return false;
+    const lower = file.toLowerCase();
+    const ancestors = lower.split(path.sep).filter(Boolean).slice(0, -1);
+    if (ancestors.some((folder) => LML_CONTENT_FOLDERS.includes(folder))) return false;
+    return !modDirs.some((dir) => lower.startsWith(dir));
+  });
+}
+
 //Installer test for Root folder files
 function testRoot(files, gameId) {
-  const ROOT_FOLDERS_LOWER = ROOT_FOLDERS.map((str) => str.toLowerCase());
-  const isMod =
-    files.some((file) => ROOT_FOLDERS_LOWER.includes(path.basename(file).toLowerCase())) ||
-    lmlWrapperRoot(files) !== undefined;
+  const isMod = rootMarkerFolder(files) !== undefined || lmlWrapperRoot(files) !== undefined;
   let supported = gameId === spec.game.id && isMod;
 
   // Test for a mod installer.
@@ -1590,10 +1607,7 @@ function testRoot(files, gameId) {
 
 //Installer install Root folder files
 function installRoot(files) {
-  const ROOT_FOLDERS_LOWER = ROOT_FOLDERS.map((str) => str.toLowerCase());
-  const modFile =
-    files.find((file) => ROOT_FOLDERS_LOWER.includes(path.basename(file).toLowerCase())) ??
-    lmlWrapperRoot(files);
+  const modFile = rootMarkerFolder(files) ?? lmlWrapperRoot(files);
   const ROOT_IDX = `${path.basename(modFile)}${path.sep}`;
   const idx = modFile.lastIndexOf(ROOT_IDX);
   const rootPath = path.dirname(modFile);

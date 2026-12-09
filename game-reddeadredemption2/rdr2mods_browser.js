@@ -72,23 +72,51 @@ const DEFAULT_VERSION_ATTRIBUTE = "rdr2modsVersion";
 // One entry covers www. and any other subdomain - the base matches a host or any subdomain of it.
 const DEFAULT_ALLOWED_HOSTS = ["rdr2mods.com"];
 
-// Ad slots hidden in the embedded view. The site's own ad containers are not in this list:
-// its markup cannot be read by anything but a browser, so there was nothing to take class
-// names from. These are the ad networks' own elements, which are safe to hide sight-unseen.
-// Cosmetic only: the requests still happen.
+// Ad slots hidden in the embedded view. Cosmetic only: the requests still happen, because an
+// extension cannot reach the request filter of the session the view runs on.
+// The site's visible ads, as inspected in a real browser: Playwire units (pa-container-N /
+// pa-global-class) as a leaderboard above the content, a box in the sidebar and fixed bars along
+// the bottom of the window, a floating Connatix video player (cnx- classes) and a Celtra "skin"
+// that fills both sides of the page from a full-window layer behind the content (celtra-skin-
+// ids; the page's own background image is the site's theme and stays). The site's own
+// wrappers around the units are hidden too: they reserve the ad's height, and an ad script can
+// force its own container visible with an inline style, but it leaves the site's markup alone.
+// The header-bidding sync pixels and frames are 1px and already hidden, so they need no entry.
 const DEFAULT_AD_SELECTORS = [
   "ins.adsbygoogle",
   'div[id^="google_ads_"]',
   'iframe[src*="doubleclick.net"]',
   'iframe[src*="googlesyndication.com"]',
+  'div[id^="pa-container-"]',
+  ".pa-global-class",
+  ".playwire_leaderboard",
+  ".clsReductionLeaderboardHeight",
+  ".clsReductionBlockHeight",
+  '[class*="uBlockBrokeOurSite"]:has(.playwire_leaderboard)',
+  '[id^="celtra-skin"]',
+  'iframe[src*="celtra.com"]',
+  '[class^="cnx-"]',
+  '[class*=" cnx-"]',
+  'iframe[src*="connatix.com"]',
 ];
 
 // Pop-under and interstitial destinations: dropped rather than opened in a system browser.
+// Beyond Google's, these are the ad networks the site's pages load.
 const DEFAULT_BLOCKED_HOSTS = [
   "doubleclick.net",
   "googlesyndication.com",
   "googleadservices.com",
   "adnxs.com",
+  "ad.gt",
+  "connatix.com",
+  "celtra.com",
+  "rubiconproject.com",
+  "pubmatic.com",
+  "openx.net",
+  "adsrvr.org",
+  "gumgum.com",
+  "360yield.com",
+  "sonobi.com",
 ];
 
 // Sidebar icon: a revolver cylinder, drawn for this module. The site's own mark could not be

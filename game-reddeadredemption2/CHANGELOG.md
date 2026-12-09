@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.2] - 2026-12-09
+
+- Fixed: LML mods with an "x64" folder inside their own mod folder (Online Content Unlocker) installed as Root Folder mods instead of LML mods.
+
+## [1.5.1] - 2026-12-09
+
+- Improved: the rdr2mods.com browse page now hides the site's banner, sidebar, footer, video and side-skin ads, and ad pop-ups no longer open in your browser.
+
 ## [1.5.0] - 2026-12-09
 
 - Removed: the OpenIV tool and the official extension's "DLC Pack (OpenIV)" mod type. Vortex no longer needs the "mods\x64\dlcpacks" folder to be writable.
