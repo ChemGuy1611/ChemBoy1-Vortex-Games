@@ -2,7 +2,7 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.5.2
+Version: 1.6.0
 Date: 2026-12-09
 Notes:
 -
@@ -303,6 +303,12 @@ let MOD_PATH_DEFAULT = "."; //mods without a mod type deploy to the game folder,
 //if (!needsModInstaller) MOD_PATH_DEFAULT = '.';
 const PARAMETERS_STRING = "-scOfflineOnly"; //keeps the game out of Red Dead Online while mods are loaded
 const PARAMETERS = PARAMETERS_STRING === "" ? [] : [PARAMETERS_STRING];
+//The game reads extra launch arguments from this file in its own folder, whichever store or launcher starts it.
+//The Rockstar Games Launcher drops arguments given on the command line when it is already running, and
+//"-scOfflineOnly" there makes a freshly started launcher fail its sign-in (error 133), so the arguments go here instead.
+//Written after every deploy that leaves mod files in place, removed after a purge - so Online is only blocked while mods are deployed.
+const COMMANDLINE_FILE = "commandline.txt";
+const COMMANDLINE_ARGS = PARAMETERS; //one argument per line; lines the user wrote themselves are never touched
 
 let MODTYPE_FOLDERS = [BINARIES_PATH, DOTNET_PATH];
 if (needsModInstaller) MODTYPE_FOLDERS.push(MOD_PATH);
@@ -331,7 +337,7 @@ const spec = {
     id: GAME_ID,
     name: GAME_NAME,
     shortName: GAME_NAME_SHORT,
-    parameters: PARAMETERS,
+    parameters: [], //launch arguments go in commandline.txt (see COMMANDLINE_FILE)
     logo: `${GAME_ID}.jpg`,
     mergeMods: true,
     requiresCleanup: true,
@@ -349,8 +355,9 @@ const spec = {
       ignoreConflicts: IGNORE_CONFLICTS,
       ignoreDeploy: IGNORE_DEPLOY,
     },
+    //no SteamAPPId here: RDR2.exe passes its environment on to the Rockstar Games Launcher, which then
+    //starts a Rockstar Games Launcher copy as a Steam game and fails ("Steam failed to initialize")
     environment: {
-      SteamAPPId: STEAMAPP_ID,
       GogAPPId: GOGAPP_ID,
       EpicAPPId: EPICAPP_ID,
       XboxAPPId: XBOXAPP_ID,
@@ -417,7 +424,7 @@ const tools = [
     shell: true,
     detach: true,
     //defaultPrimary: true,
-    parameters: PARAMETERS,
+    parameters: [], //launch arguments go in commandline.txt (see COMMANDLINE_FILE)
   }, //*/
   {
     id: MODMANAGER_ID,
@@ -513,12 +520,20 @@ function makeFindGame(api, gameSpec) {
 
 //Set launcher requirements
 async function requiresLauncher(gamePath, store) {
+  //a game folder found through the registry or set by hand records no store - tell Steam and Epic copies
+  //apart by their store files. A Rockstar Games Launcher copy runs RDR2.exe directly, which starts that launcher itself.
+  if (store === undefined) {
+    if (await statCheckAsync(gamePath, STEAM_FILE)) {
+      store = "steam";
+    } else if (await statCheckAsync(gamePath, EPIC_FILE)) {
+      store = "epic";
+    }
+  }
   if (store === "steam") {
     return Promise.resolve({
       launcher: "steam",
       addInfo: {
-        appId: STEAMAPP_ID,
-        parameters: PARAMETERS, //Steam only passes launch parameters given here, not the game's own
+        appId: STEAMAPP_ID, //no launch parameters - they go in commandline.txt (see COMMANDLINE_FILE)
       },
     });
   } //*/
@@ -527,12 +542,46 @@ async function requiresLauncher(gamePath, store) {
       launcher: "epic",
       addInfo: {
         appId: EPICAPP_ID,
-        parameters: PARAMETERS,
-        //launchType: 'gamestore',
       },
     });
   } //*/
   return Promise.resolve(undefined);
+}
+
+//Add (enable) or remove the extension's launch arguments in commandline.txt, keeping every line the user wrote
+async function setCommandLineArgs(gamePath, enable) {
+  if (!gamePath || COMMANDLINE_ARGS.length === 0) return;
+  const filePath = path.join(gamePath, COMMANDLINE_FILE);
+  let text = "";
+  try {
+    text = await fsp.readFile(filePath, "utf8");
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const userLines = lines.filter((line) => !COMMANDLINE_ARGS.includes(line.trim()));
+  const newLines = enable ? userLines.concat(COMMANDLINE_ARGS) : userLines;
+  if (newLines.join("\n") === lines.join("\n")) return; //already as wanted
+  if (newLines.length === 0) {
+    await fsp.unlink(filePath).catch(() => undefined); //nothing left but our own arguments
+    return;
+  }
+  await fsp.writeFile(filePath, newLines.join("\r\n") + "\r\n", "utf8");
+}
+
+//Keep the launch arguments in commandline.txt only while mod files are deployed
+async function syncCommandLineArgs(api, profileId, deployment) {
+  const state = api.getState();
+  if (selectors.profileById(state, profileId)?.gameId !== GAME_ID) return;
+  const gamePath = state.settings.gameMode.discovered?.[GAME_ID]?.path;
+  const hasDeployedFiles =
+    deployment !== undefined &&
+    Object.values(deployment).some((files) => Array.isArray(files) && files.length > 0);
+  try {
+    await setCommandLineArgs(gamePath, hasDeployedFiles);
+  } catch (err) {
+    log("warn", `[${GAME_ID}] Could not update ${COMMANDLINE_FILE}: ${err}`);
+  }
 }
 
 //Get correct executable for game version - same executable on every store
@@ -2679,6 +2728,13 @@ async function setup(discovery, api, gameSpec) {
     log("warn", `Failed to check for ${SCRIPTHOOK_V2_NAME}: ${err}`);
   }
   if (rdr2modsBrowser && !(await isModLoaderInstalled(api))) modLoaderNotify(api);
+  //mods enabled but no deploy yet since this check was added - make sure the game starts offline anyway (a purge removes it again)
+  const profile = selectors.profileById(state, selectors.lastActiveProfileForGame(state, GAME_ID));
+  if (Object.values(profile?.modState ?? {}).some((mod) => mod?.enabled)) {
+    await setCommandLineArgs(GAME_PATH, true).catch((err) =>
+      log("warn", `[${GAME_ID}] Could not update ${COMMANDLINE_FILE}: ${err}`),
+    );
+  }
   //await fs.ensureDirWritableAsync(CONFIG_PATH);
   return modFoldersEnsureWritable(GAME_PATH, MODTYPE_FOLDERS);
 }
@@ -4035,9 +4091,13 @@ function main(context) {
         log("warn", `Failed to check for ${VISUALREDEMPTION_NAME} update: ${err}`),
       );
     });
-    api.onAsync("did-purge", async (profileId) => notifyAsiConfigs(api, profileId));
-    api.onAsync("did-deploy", async (profileId) => {
+    api.onAsync("did-purge", async (profileId) => {
       notifyAsiConfigs(api, profileId);
+      await syncCommandLineArgs(api, profileId, undefined);
+    });
+    api.onAsync("did-deploy", async (profileId, deployment) => {
+      notifyAsiConfigs(api, profileId);
+      await syncCommandLineArgs(api, profileId, deployment);
       const LAST_ACTIVE_PROFILE = selectors.lastActiveProfileForGame(api.getState(), GAME_ID);
       if (profileId !== LAST_ACTIVE_PROFILE) return;
       await releaseLoadOrderUpdateGuard(api, profileId);

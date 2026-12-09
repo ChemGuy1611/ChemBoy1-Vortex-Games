@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0] - 2026-12-09
+
+- Fixed: launching the Rockstar Games Launcher version from Vortex failed with "Steam failed to initialize" or a Rockstar error 133 pop-up.
+- Changed: the game now starts in offline mode (no Red Dead Online) through the game's "commandline.txt" file, only while mods are deployed. Purging mods restores Online, even when you start the game outside Vortex. Your own lines in "commandline.txt" are kept.
+- Fixed: Steam and Epic copies with a game folder set by hand now launch through their store.
+- Fixed: launching the Steam version from Vortex no longer forces offline mode after you purge your mods.
+
 ## [1.5.2] - 2026-12-09
 
 - Fixed: LML mods with an "x64" folder inside their own mod folder (Online Content Unlocker) installed as Root Folder mods instead of LML mods.
