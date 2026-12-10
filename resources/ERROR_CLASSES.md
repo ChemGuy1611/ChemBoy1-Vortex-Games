@@ -205,8 +205,9 @@ the direct-launch fallback). `REGISTER_GAME.md` (`setup-error` thrown from `IGam
 `INSTALLER_SYSTEM.md` (`data-invalid` and the `error`/`unsupported` instruction types thrown from
 `install`/`testSupported`). `UNDERUSED_API_FUNCTIONS.md` (§9, short pointer back to this doc).
 `HEALTH_CHECK.md` (health-check results use a similar severity vocabulary, though not these
-kinds directly). `STEAM_FILE_DOWNLOADER.md` (`process-canceled` for invalid Steam credentials,
-`user-canceled` from the login/Steam Guard dialogs). `DOWNLOADER.md` (the requirement loop's
+kinds directly). `STEAM_FILE_DOWNLOADER.md` (Steamkit 0.2.2 used `process-canceled` for invalid
+Steam credentials and `user-canceled` from its login dialogs; 1.0.1 reports its own
+`SteamkitError` kinds instead). `DOWNLOADER.md` (the requirement loop's
 `process-canceled` skip). `DEPRECATED_METHODS.md` (index of every deprecated symbol across the
 published API, this family included). `VORTEX_CONTRIBUTING.md` (how the app's own `showError`
 decides which of these get reported, for changes to Vortex itself).

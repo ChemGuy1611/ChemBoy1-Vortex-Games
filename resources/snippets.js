@@ -307,16 +307,32 @@ function checkPartitions(folder, discoveryPath) {
   }
 }
 
-// verify files through Steam ////////////////////////////////////////////////////////////
+// Steamkit: verify files / list + install Steam game versions //////////////////////////
 // Full reference for this API, including the parameter interactions below: resources/STEAM_FILE_DOWNLOADER.md
 //in applyGame function - third argument makes it an OPTIONAL dependency; without it Vortex
-//unloads this whole extension when the user does not have the Steam File Downloader installed
-context.requireExtension("Vortex Steam File Downloader", undefined, true);
+//unloads this whole extension when the user does not have Steamkit installed
+context.requireExtension("Steamkit", undefined, true);
+//with the optional dependency the api.ext.steamkit* methods are simply missing for users without Steamkit
+function steamkitHas(api, method) {
+  if (typeof api.ext?.[method] === "function") return true;
+  api.sendNotification({
+    type: "warning",
+    message: "Install the Steamkit extension to use this feature.",
+    displayMS: 5000,
+  });
+  return false;
+}
+//Steamkit has already shown its own notification for any failure it passes back, so only log here.
+//err.kind "cancelled" means the user pressed Cancel - a normal outcome, not worth a warning.
+function logSteamkitError(err, what) {
+  if (err?.kind !== "cancelled") log("warn", `${what} failed: ${err?.message}`);
+}
 //verify files
 async function verifyGameFiles(api) {
+  if (!steamkitHas(api, "steamkitVerifyFileIntegrity")) return;
   GAME_PATH = await getDiscoveryPath(api);
   const state = api.getState();
-  //the Steam File Downloader rejects non-Steam copies; checking first gives a clearer message
+  //Steamkit rejects non-Steam copies; checking first gives a clearer message
   if (state.settings.gameMode.discovered?.[GAME_ID]?.store !== "steam") {
     return api.showErrorNotification(
       "Steam verification unavailable",
@@ -324,17 +340,20 @@ async function verifyGameFiles(api) {
       { allowReport: false },
     );
   }
-  //FileList entries are ABSOLUTE paths to files that must EXIST - each one is opened and hashed.
-  //A relative path or an already-deleted file throws inside the downloader process.
-  //Omitting FileList makes it walk the whole game folder, which has a hard 5 second timeout.
-  //Files missing from the depot are reported whether or not they are listed here, so to restore
-  //a file you deleted on purpose, delete it and leave it OUT of this list.
-  const FILES = [path.join(GAME_PATH, EXEC)];
+  //FileList is an INCLUDE FILTER of game-relative (or absolute) file names - only listed files are
+  //checked and restored. List a file whether or not it still exists: a missing listed file is
+  //reported and restored, an unlisted one is ignored. Never pass "" (empty filter = nothing is
+  //checked, yet the run reports success); leave FileList out to check every file of the game.
+  const FILES = [EXEC];
   const parameters = {
-    FileList: `${FILES.join("\n")}`,
-    InstallDirectory: GAME_PATH,
-    VerifyAll: true, //MUST be true whenever FileList is set, or nothing is ever restored
     AppId: +STEAMAPP_ID,
+    InstallDirectory: GAME_PATH,
+    //ManifestOnly: true = VERIFY mode - hash against the installed version, then let the user pick
+    //what to restore. Without it Steamkit re-downloads the listed files from the latest Steam build
+    //straight away, with no dialog.
+    ManifestOnly: true,
+    FileList: FILES.join("\n"),
+    VerifyAll: true,
   };
   //this API is callback-based - `await api.ext.steamkitVerifyFileIntegrity(...)` returns undefined,
   //resolves immediately and never throws, so the third argument has to be wrapped by hand
@@ -345,11 +364,60 @@ async function verifyGameFiles(api) {
       ),
     );
   } catch (err) {
-    //the Steam File Downloader has already shown its own notification for this failure
-    log("warn", `Steam file verification failed: ${err.message}`);
+    logSteamkitError(err, "Steam file verification");
     return;
   }
   //verification purges mods and only flags deployment as necessary, so deploy again here
+  return deploy(api);
+}
+//list the Steam versions Steamkit can install for this game (Steamkit 1.0.1+).
+//Resolves to [{ source: "builtIn" | "user", version: { id, label, depots: [{ depotId, manifestId }], branch? } }].
+//The callback is REQUIRED (omitting it throws) and runs synchronously; the Promise keeps callers uniform.
+//Built-in versions load from Steamkit's online catalog at startup, so a very early call can come back empty.
+function getSteamGameVersions(api) {
+  if (typeof api.ext?.steamkitGetGameVersions !== "function") return Promise.resolve([]);
+  return new Promise((resolve, reject) =>
+    api.ext.steamkitGetGameVersions(GAME_ID, (err, versions) =>
+      err ? reject(err) : resolve(versions ?? []),
+    ),
+  );
+}
+//install one listed Steam version over the game folder - downgrade or pin (Steamkit 1.0.1+).
+//versionId = the version.id from getSteamGameVersions. Steamkit purges mods, checks this is the
+//Steam copy at the discovered path, downloads the version's depots, then leaves deployment pending.
+async function installSteamGameVersion(api, versionId) {
+  if (!steamkitHas(api, "steamkitInstallGameVersion")) return;
+  const listed = (await getSteamGameVersions(api)).find((entry) => entry.version.id === versionId);
+  if (listed === undefined) {
+    return api.showErrorNotification(
+      "Game version not available",
+      `Steamkit does not list version "${versionId}" for this game.`,
+      { allowReport: false },
+    );
+  }
+  //the API starts immediately - unlike Steamkit's own Game Versions dialog it does not confirm first
+  const answer = await api.showDialog(
+    "question",
+    `Install ${listed.version.label}?`,
+    {
+      text:
+        "Vortex purges your mods, then Steam downloads this version into the game folder. " +
+        "Turn off automatic updates for the game in Steam, or Steam may update it again.",
+    },
+    [{ label: "Cancel" }, { label: "Install", default: true }],
+  );
+  if (answer.action !== "Install") return;
+  try {
+    await new Promise((resolve, reject) =>
+      api.ext.steamkitInstallGameVersion(GAME_ID, versionId, (err) =>
+        err ? reject(err) : resolve(),
+      ),
+    );
+  } catch (err) {
+    logSteamkitError(err, "Steam game version install");
+    return;
+  }
+  //same as verification: mods were purged and not re-deployed
   return deploy(api);
 }
 

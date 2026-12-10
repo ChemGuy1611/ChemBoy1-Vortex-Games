@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.2] - 2026-12-10
+
+- Fixed: "TOC Reset" on the Steam version now checks the game's files against the installed version and lets you choose which to restore, instead of re-downloading them from the latest Steam build.
+- Fixed: "TOC Reset" on the Steam version now restores the 'toc' file when it is missing.
+- Fixed: "TOC Reset" now tells you to install the Steamkit extension when it is not installed, instead of doing nothing.
+
 ## [1.1.1] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

@@ -2,8 +2,8 @@
 Name: Marvel's Spider-Man 2 Vortex Extension
 Structure: 3rd-Party Mod Manager (Overstrike)
 Author: ChemBoy1
-Version: 1.1.1
-Date: 2026-11-23
+Version: 1.1.2
+Date: 2026-12-10
 ////////////////////////////////////////////*/
 
 //Import libraries
@@ -628,20 +628,29 @@ async function verifyGameFiles(api) {
     return;
   }
 
-  //The Steam File Downloader opens and hashes every path in FileList, so entries have to be
-  //absolute and the files have to exist. VerifyAll must be true whenever FileList is set, or
-  //nothing is ever restored. Files missing from the Steam depot are reported either way.
-  const FILE_LIST = [];
-  for (const file of VERIFY_FILES) {
-    if (await statCheckAsync(GAME_PATH, file)) {
-      FILE_LIST.push(path.join(GAME_PATH, file));
-    }
+  //Steamkit is an optional dependency - without it the API function does not exist
+  if (typeof api.ext?.steamkitVerifyFileIntegrity !== "function") {
+    api.sendNotification({
+      id: `${GAME_ID}-tocreset-nosteamkit`,
+      message: `Removed the Overstrike backup file. Install the Steamkit extension to check and restore the 'toc' file from Steam, or verify the game files in Steam, then reinstall your mods in Overstrike.`,
+      type: "warning",
+      noDismiss: false,
+      allowSuppress: true,
+    });
+    return;
   }
+
+  //FileList is an include filter of game-relative names: only listed files are checked, and a
+  //listed file that is missing is reported and restored. List them whether or not they exist.
+  //ManifestOnly: true is Steamkit's verify mode - it checks the files against the installed
+  //version and lets the user pick what to restore. Without it Steamkit re-downloads the listed
+  //files from the latest Steam build straight away.
   const parameters = {
-    FileList: `${FILE_LIST.join("\n")}`,
-    InstallDirectory: GAME_PATH,
-    VerifyAll: true,
     AppId: +STEAMAPP_ID,
+    InstallDirectory: GAME_PATH,
+    ManifestOnly: true,
+    FileList: VERIFY_FILES.join("\n"),
+    VerifyAll: true,
   };
 
   //this API reports through a callback - awaiting the call itself returns immediately and never throws
@@ -652,7 +661,7 @@ async function verifyGameFiles(api) {
       ),
     );
   } catch (err) {
-    //the Steam File Downloader has already shown its own notification for this failure
+    //Steamkit has already shown its own notification for this failure
     log("warn", `Steam file verification failed: ${err.message}`);
     return;
   }

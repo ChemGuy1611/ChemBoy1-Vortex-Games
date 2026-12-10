@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/@nexusmods/vortex-api/schemas/info.schema.json",
+  "id": "dragonquestmonstersthewitheredworld",
+  "gameId": 11207,
+  "modId": 2725,
+  "name": "Game: DRAGON QUEST MONSTERS: The Withered World",
+  "author": "ChemBoy1",
+  "version": "1.0.0",
+  "description": "Vortex support for DRAGON QUEST MONSTERS: The Withered World",
+  "contributes": {
+    "games": {
+      "dragonquestmonstersthewitheredworld": {
+        "nexusGameId": 11207,
+        "name": "DRAGON QUEST MONSTERS: The Withered World"
+      }
+    }
+  }
+}
