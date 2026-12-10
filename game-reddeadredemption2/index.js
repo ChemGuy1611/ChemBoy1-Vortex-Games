@@ -2,8 +2,8 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.6.0
-Date: 2026-12-09
+Version: 1.6.1
+Date: 2026-12-10
 Notes:
 -
 ///////////////////////////////////////////*/
@@ -75,6 +75,8 @@ const MOD_NAME = "LML Mod";
 const MOD_PATH = "lml";
 const MOD_FILES = ["install.xml"];
 const MOD_SHARED_FOLDERS = ["replace", "stream"]; //folders LML reads directly from "lml", shared by every mod without an install.xml
+const REPLACE_FOLDER = "replace"; //game file replacements without an install.xml or "replace" folder of their own go here
+const RPF_FOLDERS = ["update", "update_1", "update_2", "update_3", "update_4"]; //game archives (".rpf" optional) that LML replace content mirrors - one holding an "x64" folder belongs in "lml\replace", not the game folder
 const STREAM_FOLDER = "stream"; //loose streaming assets without an install.xml go here
 const STREAM_EXTS = [".ytd", ".ydd", ".yft", ".ydr", ".ymt", ".ybn", ".ycd"]; //assets LML streams by file name
 const DOC_EXTS = [
@@ -1462,11 +1464,12 @@ async function dotNetRuntimeCheck(api) {
 
 //Test for mod files
 function testMod(files, gameId) {
-  const isMod = files.some(
-    (file) =>
-      MOD_FILES.includes(path.basename(file).toLowerCase()) ||
-      MOD_EXTS.includes(path.extname(file).toLowerCase()),
-  );
+  const isMod =
+    files.some(
+      (file) =>
+        MOD_FILES.includes(path.basename(file).toLowerCase()) ||
+        MOD_EXTS.includes(path.extname(file).toLowerCase()),
+    ) || rpfMirrorFolder(files) !== undefined;
   let supported = gameId === spec.game.id && isMod;
 
   // Test for a mod installer
@@ -1551,6 +1554,11 @@ async function installMod(api, files, destinationPath) {
         MOD_SHARED_FOLDERS.includes(folder.toLowerCase()),
       );
       rootPrefix = sharedIdx === 0 ? "" : parts.slice(0, sharedIdx).join(path.sep) + path.sep;
+    } else if (rpfMirrorFolder(files) !== undefined) {
+      //a game archive folder ("update_4\x64") without its "replace" folder goes into "lml\replace", with whatever sits beside it
+      const parent = path.dirname(rpfMirrorFolder(files));
+      rootPrefix = parent === "." ? "" : parent + path.sep;
+      modFolder = REPLACE_FOLDER;
     } else {
       const streamed = await streamInstructions(api, filtered);
       if (streamed !== undefined) {
@@ -1610,11 +1618,8 @@ function lmlWrapperRoot(files) {
   return hasPayload ? lmlFolder : undefined;
 }
 
-//The root folder ("x64", "RampageFiles"...) to install from as a Root mod. One inside LML mod content - under "lml",
-//"replace" or "stream", or below a folder holding an install.xml (1688's "Online Content Unlocker\x64") - belongs to
-//that LML mod, not the game folder, and is skipped.
-function rootMarkerFolder(files) {
-  const ROOT_FOLDERS_LOWER = ROOT_FOLDERS.map((str) => str.toLowerCase());
+//Predicate for paths inside LML mod content: under "lml", "replace" or "stream", or below a folder holding an install.xml
+function lmlContentTest(files) {
   const LML_CONTENT_FOLDERS = [...ROOT_LML_FOLDERS, ...MOD_SHARED_FOLDERS];
   const modDirs = files
     .filter((file) => MOD_FILES.includes(path.basename(file).toLowerCase()))
@@ -1622,12 +1627,54 @@ function rootMarkerFolder(files) {
       const dir = path.dirname(file);
       return dir === "." ? "" : dir.toLowerCase() + path.sep;
     });
-  return files.find((file) => {
-    if (!ROOT_FOLDERS_LOWER.includes(path.basename(file).toLowerCase())) return false;
+  return (file) => {
     const lower = file.toLowerCase();
     const ancestors = lower.split(path.sep).filter(Boolean).slice(0, -1);
-    if (ancestors.some((folder) => LML_CONTENT_FOLDERS.includes(folder))) return false;
-    return !modDirs.some((dir) => lower.startsWith(dir));
+    return (
+      ancestors.some((folder) => LML_CONTENT_FOLDERS.includes(folder)) ||
+      modDirs.some((dir) => lower.startsWith(dir))
+    );
+  };
+}
+
+//A folder named after a game archive LML replace content mirrors ("update_4", "update.rpf")
+function isRpfFolder(folder) {
+  const name = folder.toLowerCase().replace(/\.rpf$/, "");
+  return RPF_FOLDERS.some((rpf) => rpf.toLowerCase() === name);
+}
+
+//The game archive folder (with trailing separator) closest to the archive root that holds an "x64" folder outside
+//LML mod content - replace content shipped without its "replace" folder (Javier Bandolier's "update\x64"). Undefined
+//when there is none.
+function rpfMirrorFolder(files) {
+  const inLmlContent = lmlContentTest(files);
+  return files
+    .map((file) => {
+      if (inLmlContent(file)) return undefined;
+      const parts = file.split(path.sep);
+      const idx = parts.findIndex(
+        (folder, i) =>
+          isRpfFolder(folder) &&
+          i + 2 < parts.length &&
+          parts[i + 1].toLowerCase() === DATA_FOLDER.toLowerCase(),
+      );
+      return idx === -1 ? undefined : parts.slice(0, idx + 1).join(path.sep) + path.sep;
+    })
+    .filter((folder) => folder !== undefined)
+    .sort((lhs, rhs) => lhs.split(path.sep).length - rhs.split(path.sep).length)[0];
+}
+
+//The root folder ("x64", "RampageFiles"...) to install from as a Root mod. One inside LML mod content (1688's
+//"Online Content Unlocker\x64" beside an install.xml) or inside a game archive folder ("update_4\x64") belongs to an
+//LML mod, not the game folder, and is skipped.
+function rootMarkerFolder(files) {
+  const ROOT_FOLDERS_LOWER = ROOT_FOLDERS.map((str) => str.toLowerCase());
+  const inLmlContent = lmlContentTest(files);
+  return files.find((file) => {
+    if (!ROOT_FOLDERS_LOWER.includes(path.basename(file).toLowerCase())) return false;
+    const ancestors = file.split(path.sep).filter(Boolean).slice(0, -1);
+    if (ancestors.length > 0 && isRpfFolder(ancestors[ancestors.length - 1])) return false;
+    return !inLmlContent(file);
   });
 }
 

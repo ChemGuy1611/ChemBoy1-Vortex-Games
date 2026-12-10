@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.6.1] - 2026-12-10
+
+- Fixed: LML replace mods packed without their "replace" folder (an "update" or "update_4" folder holding "x64") installed into the game's own "x64" folder instead of "lml\replace".
+
 ## [1.6.0] - 2026-12-09
 
 - Fixed: launching the Rockstar Games Launcher version from Vortex failed with "Steam failed to initialize" or a Rockstar error 133 pop-up.

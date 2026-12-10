@@ -92,8 +92,11 @@ build's `asarUnpack` list (only `json-socket` and `**/*.node` binaries are), so 
 dies with `Cannot find module 'permissions'` right after the user accepts UAC. Node mode can still
 read `app.asar`: with `resources\app.asar\node_modules` on the search path, both modules load. The same failure hits the
 unlock path behind a deploy-time `EPERM` (`failed to link … EPERM: operation not permitted, link`),
-which is why a user can accept the prompt and still get the error. Until Vortex ships the fix, the
-user has to grant access by hand from an elevated prompt. What worked on a game folder that only
+which is why a user can accept the prompt and still get the error. Reported upstream as
+[Nexus-Mods/Vortex#25147](https://github.com/Nexus-Mods/Vortex/issues/25147); the module-path fix
+(PR #25148) was declined because the elevated module is slated for deprecation and removal, with no
+replacement announced. Don't count on the UAC repair: the user has to grant access by hand from an
+elevated prompt. What worked on a game folder that only
 gave users read access: grant Authenticated Users Modify on the folder **above** the game folder,
 `icacls "<parent of game folder>" /grant "*S-1-5-11:(OI)(CI)M" /T`. A per-user grant on the game
 folder itself let the existing folders deploy, but new subfolders created later still failed.
