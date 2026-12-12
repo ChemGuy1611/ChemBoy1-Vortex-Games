@@ -1,6 +1,6 @@
-# Notes for Mod Authors - BioShock Infinite
+# Notes for Mod Authors - BioShock Infinite Legacy Edition
 
-Packaging rules for BioShock Infinite mods, so Vortex installs them to the right place.
+Packaging rules for BioShock Infinite Legacy Edition mods, so Vortex installs them to the right place.
 
 Vortex decides what a mod is by looking at the files and folders inside the archive. It tries each installer in order and the first one that matches wins, so archive layout is what determines where your mod ends up.
 

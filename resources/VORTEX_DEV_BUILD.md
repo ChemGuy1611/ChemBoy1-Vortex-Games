@@ -86,9 +86,30 @@ Expected noise during the rebuild:
 
 - `warning C4834: discarding return value…` from `winapi-bindings` — upstream warning, harmless.
 - `Attempting to build a module with a space in the path` — printed once per native module when the
-  clone lives under a path containing spaces. The build still succeeds, but the repo's own guide
-  recommends cloning to a short, space-free path such as `C:\v` to sidestep both this and Windows
-  path-length limits.
+  clone lives under a path containing spaces. The repo's own guide recommends cloning to a short,
+  space-free path such as `C:\v` to sidestep both this and Windows path-length limits.
+
+With the Node 24.23.0 pin (and later), a clone path with spaces makes the native builds **fail**.
+The official Windows build of Node 24.23.0 is the first with profile-guided optimization on
+(`process.config.variables.enable_pgo_use` is `true`; 24.22.x and earlier are `false`). node-gyp
+copies that into each addon's `build/config.gypi`, which adds
+`-fprofile-use=$(SolutionDir)node.profdata` to the compiler command without quotes, so MSBuild
+splits the path at the first space (`error C1083: Cannot open source file: 'GitHub'`).
+`winapi-bindings` and `font-scanner` fail, `winapi.node` is never written, and because every later
+`pnpm run` / `pnpm exec` re-runs the install first, the renderer tests and the dev build fail too.
+A `subst` drive letter does not help, since pnpm resolves the real path.
+
+Workaround without moving the clone: build against node-gyp's cached headers, whose
+`include/node/config.gypi` has PGO off. node-gyp reads that file instead of `process.config`
+whenever `--nodedir` is set. Once per Node version, copy
+`%LOCALAPPDATA%\node-gyp\Cache\<version>\x64\node.lib` to
+`%LOCALAPPDATA%\node-gyp\Cache\<version>\Release\node.lib` (a `--nodedir` build links from
+`Release\`), then install with the variable set (Git Bash):
+
+```bash
+export npm_config_nodedir="$(cygpath -w "$LOCALAPPDATA/node-gyp/Cache/24.23.0")"
+pnpm install --frozen-lockfile
+```
 
 Only packages listed under `allowBuilds` in `pnpm-workspace.yaml` are permitted to run build
 scripts; a new native dependency has to be added there or pnpm will skip its build.

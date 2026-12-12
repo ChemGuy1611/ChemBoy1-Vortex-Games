@@ -3,15 +3,15 @@
   "id": "bioshockinfinite",
   "gameId": 3076,
   "modId": 922,
-  "name": "Game: BioShock Infinite",
+  "name": "Game: BioShock Infinite: Legacy Edition",
   "author": "ChemBoy1",
-  "version": "1.0.4",
-  "description": "Vortex support for BioShock Infinite",
+  "version": "1.1.0",
+  "description": "Vortex support for BioShock Infinite: Legacy Edition",
   "contributes": {
     "games": {
       "bioshockinfinite": {
         "nexusGameId": 3076,
-        "name": "BioShock Infinite"
+        "name": "BioShock Infinite: Legacy Edition"
       }
     }
   }

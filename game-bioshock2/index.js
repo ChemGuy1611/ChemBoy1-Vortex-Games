@@ -1,9 +1,9 @@
 /*///////////////////////////////////////////
-Name: BioShock 2 Remastered Vortex Extension
+Name: BioShock 2 Legacy Edition Vortex Extension
 Structure: UE2/3 TFC
 Author: ChemBoy1
-Version: 1.0.4
-Date: 2026-11-23
+Version: 1.1.0
+Date: 2026-12-12
 ////////////////////////////////////////////*/
 
 //Import libraries
@@ -12,10 +12,12 @@ const fsp = fs.promises;
 const { actions, fs: vfs, util, selectors, log, VortexError } = require("vortex-api");
 const path = require("path");
 const template = require("string-template");
+const { parseStringPromise } = require("xml2js");
 //const winapi = require('winapi-bindings');
 
 const DOCUMENTS = util.getVortexPath("documents");
 const ROAMINGAPPDATA = util.getVortexPath("appData");
+const LOCALAPPDATA = util.getVortexPath("localAppData");
 
 //Specify all the information about the game
 const STEAMAPP_ID = "409720";
@@ -23,17 +25,20 @@ const STEAMAPP_CLASSIC_ID = "8850";
 const EPICAPP_ID = "b22ce34b4ce0408c97a888554447479b";
 const GOGAPP_ID = "1482265668";
 const GOGAPP_CLASSIC_ID = "1806891286";
-const XBOXAPP_ID = null;
-const XBOXEXECNAME = null;
+const XBOXAPP_ID = "79ACB67D.5993561b-0f7f-4f86-a385-0bfdcfe22a01"; //https://apps.microsoft.com/detail/BP8T903FZL2X
+const XBOXEXECNAME = "Game";
+const XBOX_PUB_ID = "yn88nk35a38zw"; //string after "_" in the package family name
 const DISCOVERY_IDS_ACTIVE = [
   STEAMAPP_ID,
   STEAMAPP_CLASSIC_ID,
   GOGAPP_ID,
   GOGAPP_CLASSIC_ID,
   EPICAPP_ID,
+  XBOXAPP_ID,
 ]; // UPDATE THIS WITH ALL VALID IDs
 const GAME_ID = "bioshock2";
-const GAME_NAME = "BioShock 2";
+const GAME_NAME = "BioShock 2: Legacy Edition";
+const GAME_NAME_SHORT = "BioShock 2 LE";
 const EPIC_CODE_NAME = "ContentBaked";
 const EXEC_NAME = "Bioshock2HD.exe";
 const EXEC_NAME_CLASSIC = "Bioshock2.exe";
@@ -58,7 +63,7 @@ const gameFinderQuery = {
   steam: [{ id: STEAMAPP_ID, prefer: 0 }, { id: STEAMAPP_CLASSIC_ID }],
   gog: [{ id: GOGAPP_ID }, { id: GOGAPP_CLASSIC_ID }],
   epic: [{ id: EPICAPP_ID }],
-  //xbox: [{ id: XBOXAPP_ID }],
+  xbox: [{ id: XBOXAPP_ID }],
   //registry: [{ id: 'HKEY_LOCAL_MACHINE:Software\\Wow6432Node\\Bethesda Softworks\\Bioshock2:Installed Path' }],
 };
 
@@ -67,9 +72,12 @@ let requiredFiles = [];
 const BINARIES_FOLDER_STEAM = path.join("Build", "Final");
 const BINARIES_FOLDER_EPIC = path.join("Build", "FinalEpic");
 const BINARIES_FOLDER_CLASSIC = path.join("SP", "Builds", "Binaries");
+const BINARIES_FOLDER_XBOX = path.join("Build", "Final");
 const EXEC_STEAM = path.join(BINARIES_FOLDER_STEAM, EXEC_NAME);
 const EXEC_EPIC = path.join(BINARIES_FOLDER_EPIC, EXEC_NAME);
 const EXEC_CLASSIC = path.join(BINARIES_FOLDER_CLASSIC, EXEC_NAME_CLASSIC);
+const EXEC_XBOX = "gamelaunchhelper.exe";
+const APPMANIFEST_FILE = "appxmanifest.xml";
 let BINARIES_FOLDER = BINARIES_FOLDER_STEAM;
 let BINARIES_TARGET = path.join("{gamePath}", BINARIES_FOLDER);
 
@@ -139,7 +147,15 @@ const BINARIES_EXTS = [".dll"];
 
 const DATA_FOLDER = path.join("BioShockHD", "BioShock2");
 const CONFIG_PATH = path.join(ROAMINGAPPDATA, DATA_FOLDER);
-const SAVE_PATH = path.join(DOCUMENTS, DATA_FOLDER, "SaveGames");
+const SAVE_PATH_DEFAULT = path.join(DOCUMENTS, DATA_FOLDER, "SaveGames");
+const SAVE_PATH_XBOX = path.join(
+  LOCALAPPDATA,
+  "Packages",
+  `${XBOXAPP_ID}_${XBOX_PUB_ID}`,
+  "SystemAppData",
+  "wgs",
+); //Xbox version
+let SAVE_PATH = SAVE_PATH_DEFAULT;
 
 const MOD_PATH_DEFAULT = ".";
 const REQ_FILE = EPIC_CODE_NAME;
@@ -174,6 +190,7 @@ const spec = {
   game: {
     id: GAME_ID,
     name: GAME_NAME,
+    shortName: GAME_NAME_SHORT,
     logo: `${GAME_ID}.jpg`,
     mergeMods: true,
     modPath: MOD_PATH_DEFAULT,
@@ -424,17 +441,15 @@ function makeFindGame(api, gameSpec) {
 }
 
 async function requiresLauncher(gamePath, store) {
-  /*
-  if (store === 'xbox') {
-      return Promise.resolve({
-          launcher: 'xbox',
-          addInfo: {
-              appId: XBOXAPP_ID,
-              parameters: [{ appExecName: XBOXEXECNAME }],
-          },
-      });
+  if (store === "xbox" && hasXbox) {
+    return Promise.resolve({
+      launcher: "xbox",
+      addInfo: {
+        appId: XBOXAPP_ID,
+        parameters: [{ appExecName: XBOXEXECNAME }],
+      },
+    });
   }
-  //*/
   if (store === "epic") {
     return Promise.resolve({
       launcher: "epic",
@@ -458,21 +473,31 @@ function getExecutable(discoveryPath) {
     }
   };
 
+  if (hasXbox && isCorrectExec(EXEC_XBOX)) {
+    BINARIES_FOLDER = BINARIES_FOLDER_XBOX;
+    BINARIES_TARGET = path.join("{gamePath}", BINARIES_FOLDER);
+    SAVE_PATH = SAVE_PATH_XBOX;
+    return EXEC_XBOX;
+  }
+
   if (isCorrectExec(EXEC_STEAM)) {
     BINARIES_FOLDER = BINARIES_FOLDER_STEAM;
     BINARIES_TARGET = path.join("{gamePath}", BINARIES_FOLDER);
+    SAVE_PATH = SAVE_PATH_DEFAULT;
     return EXEC_STEAM;
   }
 
   if (isCorrectExec(EXEC_EPIC)) {
     BINARIES_FOLDER = BINARIES_FOLDER_EPIC;
     BINARIES_TARGET = path.join("{gamePath}", BINARIES_FOLDER);
+    SAVE_PATH = SAVE_PATH_DEFAULT;
     return EXEC_EPIC;
   }
 
   if (isCorrectExec(EXEC_CLASSIC)) {
     BINARIES_FOLDER = BINARIES_FOLDER_CLASSIC;
     BINARIES_TARGET = path.join("{gamePath}", BINARIES_FOLDER);
+    SAVE_PATH = SAVE_PATH_DEFAULT;
     return EXEC_CLASSIC;
   }
 
@@ -481,6 +506,10 @@ function getExecutable(discoveryPath) {
 
 //Get correct game version
 async function setGameVersion(gamePath) {
+  if (hasXbox && (await statCheckAsync(gamePath, EXEC_XBOX))) {
+    GAME_VERSION = "xbox";
+    return GAME_VERSION;
+  }
   if (await statCheckAsync(gamePath, EXEC_STEAM)) {
     GAME_VERSION = "steam";
     return GAME_VERSION;
@@ -1311,9 +1340,21 @@ function runModManager(api) {
 
 async function resolveGameVersion(gamePath) {
   GAME_VERSION = await setGameVersion(gamePath);
+  let version = "0.0.0";
+  if (GAME_VERSION === "xbox") {
+    // use appxmanifest.xml for Xbox version
+    try {
+      const appManifest = await fsp.readFile(path.join(gamePath, APPMANIFEST_FILE), "utf8");
+      const parsed = await parseStringPromise(appManifest);
+      version = parsed?.Package?.Identity?.[0]?.$?.Version ?? version;
+      return Promise.resolve(version);
+    } catch (err) {
+      log("error", `Could not read ${APPMANIFEST_FILE} file to get Xbox game version: ${err}`);
+      return Promise.resolve(version);
+    }
+  }
   const exec =
     { steam: EXEC_STEAM, epic: EXEC_EPIC, classic: EXEC_CLASSIC }[GAME_VERSION] ?? EXEC_STEAM;
-  let version = "0.0.0";
   try {
     const exeVersion = require("exe-version");
     version = exeVersion.getProductVersion(path.join(gamePath, exec));

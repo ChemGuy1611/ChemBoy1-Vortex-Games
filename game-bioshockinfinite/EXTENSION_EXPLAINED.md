@@ -1,10 +1,10 @@
-# BioShock Infinite — Vortex Extension Explained
+# BioShock Infinite: Legacy Edition — Vortex Extension Explained
 
 ## Overview
 
 | Property | Value |
 | --- | --- |
-| Name | BioShock Infinite Vortex Extension |
+| Name | BioShock Infinite Legacy Edition Vortex Extension |
 | Engine / Structure | UE2/3 Game (TFC Installer) |
 | Author | ChemBoy1 |
 
@@ -23,6 +23,7 @@
 - **Steam** — `8870`
 - **Epic Games Store** — `f9d6f0530ea140909f8e8a997a7532d7`
 - **GOG** — `1752654506`
+- **Xbox / Microsoft Store** — `79ACB67D.BioShockInfinite`
 
 ## Feature Flags
 
@@ -47,9 +48,9 @@ Mod types define where each category of mod gets deployed:
 | Root Folder | `bioshockinfinite-root` | high | `{gamePath}` |
 | Root Sub Folder | `bioshockinfinite-rootsub` | high | `{gamePath}/XGame` |
 | Cooked Sub Folder | `bioshockinfinite-cookedsub` | high | `{gamePath}/XGame/CookedPCConsole_FR` |
-| Binaries (Engine Injector) | `bioshockinfinite-binaries` | high | `{gamePath}/Binaries/Win32` |
 | TFC Installer | `bioshockinfinite-tfcinstaller` | low | `{gamePath}/.` |
 | UPK Explorer | `bioshockinfinite-tfcexplorer` | low | `{gamePath}/.` |
+| Binaries (Engine Injector) | `bioshockinfinite-binaries` | 30 | `{gamePath}/Binaries/Win32` |
 
 ## Mod Installers
 
@@ -90,6 +91,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 - **Deploy Hook** (`did-deploy`) — runs custom logic (e.g., notifications, metadata patching) every time mods are deployed.
 - **Auto-Downloader** — can automatically download required tools (mod loader, managers, etc.).
 - **FOMOD Awareness** — installers check for and skip `fomod/ModuleConfig.xml` to avoid conflicts with the built-in FOMOD installer.
+- **Xbox Game Pass Support** — detects Xbox version of the game and adjusts executable/launcher accordingly.
 - **Epic Games Store Support** — detects EGS version and uses the Epic launcher.
 - **Registry Lookup** — uses Windows registry for game detection or configuration paths.
 - **Version Detection** — detects game version (Steam/Xbox/GOG/Demo) and adjusts paths accordingly.

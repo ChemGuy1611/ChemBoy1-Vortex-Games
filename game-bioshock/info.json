@@ -3,15 +3,15 @@
   "id": "bioshock",
   "gameId": 1216,
   "modId": 920,
-  "name": "Game: BioShock",
+  "name": "Game: BioShock: Legacy Edition",
   "author": "ChemBoy1",
-  "version": "1.0.4",
-  "description": "Vortex support for BioShock",
+  "version": "1.1.0",
+  "description": "Vortex support for BioShock: Legacy Edition",
   "contributes": {
     "games": {
       "bioshock": {
         "nexusGameId": 1216,
-        "name": "BioShock"
+        "name": "BioShock: Legacy Edition"
       }
     }
   }

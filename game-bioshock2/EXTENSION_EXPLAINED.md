@@ -1,10 +1,10 @@
-# BioShock 2 — Vortex Extension Explained
+# BioShock 2: Legacy Edition — Vortex Extension Explained
 
 ## Overview
 
 | Property | Value |
 | --- | --- |
-| Name | BioShock 2 Remastered Vortex Extension |
+| Name | BioShock 2 Legacy Edition Vortex Extension |
 | Engine / Structure | UE2/3 TFC |
 | Author | ChemBoy1 |
 
@@ -14,6 +14,7 @@
 | --- | --- |
 | Game ID | `bioshock2` |
 | Executable | `Bioshock2HD.exe` |
+| Executable (Xbox) | `gamelaunchhelper.exe` |
 | Extension Page | [https://www.nexusmods.com/site/mods/921](https://www.nexusmods.com/site/mods/921) |
 | PCGamingWiki | [https://www.pcgamingwiki.com/wiki/BioShock_2](https://www.pcgamingwiki.com/wiki/BioShock_2) |
 
@@ -22,6 +23,7 @@
 - **Steam** — `409720`
 - **Epic Games Store** — `b22ce34b4ce0408c97a888554447479b`
 - **GOG** — `1482265668`
+- **Xbox / Microsoft Store** — `79ACB67D.5993561b-0f7f-4f86-a385-0bfdcfe22a01`
 
 ## Feature Flags
 
@@ -91,6 +93,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 - **Deploy Hook** (`did-deploy`) — runs custom logic (e.g., notifications, metadata patching) every time mods are deployed.
 - **Auto-Downloader** — can automatically download required tools (mod loader, managers, etc.).
 - **FOMOD Awareness** — installers check for and skip `fomod/ModuleConfig.xml` to avoid conflicts with the built-in FOMOD installer.
+- **Xbox Game Pass Support** — detects Xbox version of the game and adjusts executable/launcher accordingly.
 - **Epic Games Store Support** — detects EGS version and uses the Epic launcher.
 - **Registry Lookup** — uses Windows registry for game detection or configuration paths.
 - **Version Detection** — detects game version (Steam/Xbox/GOG/Demo) and adjusts paths accordingly.

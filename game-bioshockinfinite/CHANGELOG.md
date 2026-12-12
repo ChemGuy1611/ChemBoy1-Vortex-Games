@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.0] - 2026-12-12
+
+- Added: Support for the Xbox (Microsoft Store / Game Pass) version of the game.
+- Changed: Renamed to BioShock Infinite: Legacy Edition, the game's current name.
+
 ## [1.0.4] - 2026-11-23
 
 - Changed: Updated the extension's info.json to the latest Vortex format.

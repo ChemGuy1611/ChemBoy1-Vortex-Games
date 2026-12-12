@@ -25,17 +25,29 @@ will be removed").
 
 1. **`prepareExtensions()`** builds `mExtensions` (`IRegisteredExtension[]`) from those paths.
 2. For each, **`loadDynamicExtension(extensionPath, …, bundled)`** reads `info.json`, computes the
-   extension's **name** (`info.id || folderName`, the key it is registered and persisted under) and a
+   extension's **name** (`info.id || folderName`, the name it is registered under) and a
    **namespace** (`info.namespace ?? info.id ?? (bundled ? folderName : idify(name, folderName))`),
    `require`s the extension's index file (trying known formats), and returns its `ExtensionInit`.
    `getExtensionInitFunc(mod)` extracts the **default export** — the `init(context)` function.
+3. **Load order** is static (core) extensions, then user extensions, then bundled extensions. Since
+   Vortex 2.10.0, user extensions are loaded from the persisted `app.extensions` state first, in that
+   object's key order; a disk scan of the `plugins` folder then adds only extensions the state does
+   not track yet. State entries are keyed by a random `shortid` (the extension's name, `infoJsonId`
+   and `path` are fields inside the entry), so the user-extension order is effectively random.
+   Before 2.10.0 the order followed the `plugins` folder listing, which was alphabetical by folder
+   name.
+
+Load order is visible to users: `registerGame` appends each game to the known-games list in call
+order, and the spine lists managed games in that order without sorting, so spine order since 2.10.0
+follows the random state keys rather than game names.
 
 ### The `info.json` `id` field
 
 `id` is optional, and when present it becomes the extension's stable identity:
 
-- **Registered name and state key.** The extension is keyed by `id` instead of its folder name, so
-  it keeps the same key however the folder is named.
+- **Registered name.** The extension is registered under `id` instead of its folder name, so it
+  keeps the same name however the folder is named. (The persisted state entry itself is keyed by a
+  random `shortid`; the `id` is stored in it as `infoJsonId`.)
 - **Localization namespace.** The namespace is `id` (unless `namespace` is also set), instead of a
   slug of the display `name`.
 - **Install folder.** When Vortex installs an extension from an archive it extracts to a folder

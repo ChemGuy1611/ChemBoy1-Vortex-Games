@@ -3,15 +3,15 @@
   "id": "bioshock2",
   "gameId": 4853,
   "modId": 921,
-  "name": "Game: BioShock 2",
+  "name": "Game: BioShock 2: Legacy Edition",
   "author": "ChemBoy1",
-  "version": "1.0.4",
-  "description": "Vortex support for BioShock 2",
+  "version": "1.1.0",
+  "description": "Vortex support for BioShock 2: Legacy Edition",
   "contributes": {
     "games": {
       "bioshock2": {
         "nexusGameId": 4853,
-        "name": "BioShock 2"
+        "name": "BioShock 2: Legacy Edition"
       }
     }
   }

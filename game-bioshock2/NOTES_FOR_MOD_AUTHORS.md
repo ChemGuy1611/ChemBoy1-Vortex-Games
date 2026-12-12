@@ -1,6 +1,6 @@
-# Notes for Mod Authors - BioShock 2 Remastered
+# Notes for Mod Authors - BioShock 2 Legacy Edition
 
-Packaging rules for BioShock 2 Remastered mods, so Vortex installs them to the right place.
+Packaging rules for BioShock 2 Legacy Edition mods, so Vortex installs them to the right place.
 
 Vortex decides what a mod is by looking at the files and folders inside the archive. It tries each installer in order and the first one that matches wins, so archive layout is what determines where your mod ends up.
 

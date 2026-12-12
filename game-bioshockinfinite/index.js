@@ -1,9 +1,9 @@
 /*/////////////////////////////////////////
-Name: BioShock Infinite Vortex Extension
+Name: BioShock Infinite Legacy Edition Vortex Extension
 Structure: UE2/3 Game (TFC Installer)
 Author: ChemBoy1
-Version: 1.0.4
-Date: 2026-11-23
+Version: 1.1.0
+Date: 2026-12-12
 /////////////////////////////////////////*/
 
 //Import libraries
@@ -18,21 +18,24 @@ const { parseStringPromise } = require("xml2js");
 //const USER_HOME = util.getVortexPath("home");
 const DOCUMENTS = util.getVortexPath("documents");
 //const ROAMINGAPPDATA = util.getVortexPath('appData');
-//const LOCALAPPDATA = util.getVortexPath('localAppData');
+const LOCALAPPDATA = util.getVortexPath("localAppData");
 
 //Specify all the information about the game
 const GAME_ID = "bioshockinfinite";
 const STEAMAPP_ID = "8870";
 const EPICAPP_ID = "f9d6f0530ea140909f8e8a997a7532d7";
 const GOGAPP_ID = "1752654506";
-const XBOXAPP_ID = null;
-const XBOXEXECNAME = null;
-const DISCOVERY_IDS_ACTIVE = [STEAMAPP_ID, EPICAPP_ID, GOGAPP_ID]; // UPDATE THIS WITH ALL VALID IDs
-const GAME_NAME = "BioShock Infinite";
-const GAME_NAME_SHORT = "BioShock Infinite";
+const XBOXAPP_ID = "79ACB67D.BioShockInfinite"; //https://apps.microsoft.com/detail/BTC8BR7V276X
+const XBOXEXECNAME = "Game";
+const XBOX_PUB_ID = "yn88nk35a38zw"; //string after "_" in the package family name
+const DISCOVERY_IDS_ACTIVE = [STEAMAPP_ID, EPICAPP_ID, GOGAPP_ID, XBOXAPP_ID]; // UPDATE THIS WITH ALL VALID IDs
+const GAME_NAME = "BioShock Infinite: Legacy Edition";
+const GAME_NAME_SHORT = "BioShock Infinite LE";
 const EPIC_CODE_NAME = "XGame";
 const ROOT_FOLDERS = [EPIC_CODE_NAME, "DLC", "Engine", "Binaries"];
 const BINARIES_PATH = path.join("Binaries", "Win32");
+const BINARIES_PATH_XBOX = path.join("Binaries", "WinGdk");
+let BINARIES_FOLDER = BINARIES_PATH; //set by getExecutable for the detected game version
 const EXEC_NAME = "BioShockInfinite.exe";
 const EXEC_NAME_64 = EXEC_NAME; //no separate 64-bit executable
 const EXEC_NAME_SHIPPING = EXEC_NAME;
@@ -117,7 +120,15 @@ const BINARIES_FILES = [EXEC_NAME];
 const BINARIES_EXTS = [".dll", ".asi", ".addon64"];
 
 const CONFIG_PATH = path.join(DOCUMENTS, "My Games", DATA_FOLDER, "Config");
-const SAVE_PATH = path.join(DOCUMENTS, "My Games", DATA_FOLDER, "SaveData");
+const SAVE_PATH_DEFAULT = path.join(DOCUMENTS, "My Games", DATA_FOLDER, "SaveData");
+const SAVE_PATH_XBOX = path.join(
+  LOCALAPPDATA,
+  "Packages",
+  `${XBOXAPP_ID}_${XBOX_PUB_ID}`,
+  "SystemAppData",
+  "wgs",
+); //Xbox version
+let SAVE_PATH = SAVE_PATH_DEFAULT;
 
 const MOD_PATH_DEFAULT = ".";
 const REQ_FILE = EPIC_CODE_NAME;
@@ -142,7 +153,7 @@ const IGNORE_DEPLOY = [
   path.join("**", "license!(*.*)"),
   path.join("**", "license*.{txt,md,rtf,pdf,html,htm}"),
 ];
-let MODTYPE_FOLDERS = [TFCMOD_PATH, BINARIES_PATH, MOVIES_PATH, COOKEDSUB_PATH];
+let MODTYPE_FOLDERS = [TFCMOD_PATH, MOVIES_PATH, COOKEDSUB_PATH];
 
 //Filled in from the data above
 const EXTENSION_URL = "https://www.nexusmods.com/site/mods/922"; //Nexus link to this extension. Used for links
@@ -207,12 +218,6 @@ const spec = {
       name: COOKEDSUB_NAME,
       priority: "high",
       targetPath: path.join("{gamePath}", COOKEDSUB_PATH),
-    },
-    {
-      id: BINARIES_ID,
-      name: BINARIES_NAME,
-      priority: "high",
-      targetPath: path.join("{gamePath}", BINARIES_PATH),
     },
     {
       id: TFC_ID,
@@ -409,9 +414,14 @@ function getExecutable(gamePath) {
     }
   };
   if (isCorrectExec(EXEC_XBOX)) {
+    BINARIES_FOLDER = BINARIES_PATH_XBOX;
+    SAVE_PATH = SAVE_PATH_XBOX;
     return EXEC_XBOX;
   }
-
+  if (isCorrectExec(EXEC)) {
+    BINARIES_FOLDER = BINARIES_PATH;
+    SAVE_PATH = SAVE_PATH_DEFAULT;
+  }
   return EXEC;
 }
 
@@ -1330,7 +1340,7 @@ async function setup(discovery, api, gameSpec) {
   if (setupNotification) setupNotify(api);
   // ASYNC CODE //////////////////////////////////////////
   await downloadTfc(api, gameSpec);
-  await modFoldersEnsureWritable(GAME_PATH, MODTYPE_FOLDERS);
+  await modFoldersEnsureWritable(GAME_PATH, [...MODTYPE_FOLDERS, BINARIES_FOLDER]);
   return ensureFileAsync(path.join(GAME_PATH, TFCMOD_PATH, "TFC_Mods_Go_Here.txt"));
 }
 
@@ -1343,8 +1353,7 @@ function applyGame(context, gameSpec) {
     queryModPath: makeGetModPath(context.api, gameSpec),
     requiresLauncher: requiresLauncher,
     setup: async (discovery) => await setup(discovery, context.api, gameSpec),
-    executable: () => gameSpec.game.executable,
-    //executable: getExecutable,
+    executable: getExecutable,
     getGameVersion: resolveGameVersion,
     supportedTools: tools,
   };
@@ -1370,6 +1379,24 @@ function applyGame(context, gameSpec) {
       { name: type.name },
     );
   });
+  //register mod types explicitly (folder depends on the detected game version)
+  context.registerModType(
+    BINARIES_ID,
+    30,
+    (gameId) => {
+      var _a;
+      return (
+        gameId === GAME_ID &&
+        !!((_a = context.api.getState().settings.gameMode.discovered[gameId]) === null ||
+        _a === void 0
+          ? void 0
+          : _a.path)
+      );
+    },
+    (game) => pathPattern(context.api, game, path.join("{gamePath}", BINARIES_FOLDER)),
+    () => Promise.resolve(false),
+    { name: BINARIES_NAME },
+  );
 
   //register mod installers
   context.registerInstaller(TFC_ID, 25, testTfc, installTfc);
