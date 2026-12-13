@@ -107,3 +107,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 ## Save Games
 
 The Save Games page lists local Ubisoft Connect and Steam saves, Vortex profile backups, saves from installed mods, and manually added folders. Group the table by Source to display the full source in the group header with no repeated labels in its rows. The progress column shows data when the Watch Dogs 2 adapter can read it.
+
+Use **Import** on a mod row or **Import saves** on the toolbar. **Profile only** adds a backup. The short identifier next to the filename distinguishes snapshots. Hover over the filename for the full path. A duplicate in the profile can still be imported into an empty game slot.
+
+Close the game before choosing **To game**. Select the location the game uses and review the exact destination files before confirming. The page checks the Windows Documents folder for `CPY_SAVES\CPY\UPLAY\2688` with numbered saves. Use **Add save location** for other folders. Existing slot contents are backed up before replacement. In Watch Dogs 2, `1.save` holds companion data and `2.save` through `4.save` are playable slots.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose To game or Profile only for imports from mods, files and archives.
+- Discover local CPY saves in redirected Documents and show the exact destination before restoring.
+- Distinguish same-name backups by snapshot ID and ask for the version of unlabelled mod saves.
+
 - Added: Save Games page for Watch Dogs 2, with local saves, profile backups and imports.
 - Added: A reusable base save adapter for other game extensions.
 

@@ -88,7 +88,7 @@ function createSaveGameOperations(config, userDataPath) {
               item.modified ??= stat.mtime;
             }
             const versionId = item.versionId ?? item.gameId;
-            item.versionId = versionIds.includes(versionId) ? versionId : defaultVersionId;
+            item.versionId = versionIds.includes(versionId) ? versionId : versions.length === 1 ? defaultVersionId : undefined;
             item.progress = await scanCache.readProgress(item.path, item);
           }
           return saves;
@@ -135,7 +135,20 @@ function createSaveGameOperations(config, userDataPath) {
     return { copied, duplicates };
   };
 
-  const importFromPath = async (selected, profileId, { extractArchive, chooseVersion }) => {
+  const importSaves = async (imports, profileId, { chooseVersion, toGame }) => {
+    if (imports.length === 0) return { empty: true };
+    if (imports.some(item => !versionIds.includes(item.versionId ?? item.gameId))) {
+      const versionId = await chooseVersion(versions);
+      if (!versionIds.includes(versionId)) return;
+      imports = imports.map(item => ({
+        ...item,
+        versionId: versionIds.includes(item.versionId ?? item.gameId) ? (item.versionId ?? item.gameId) : versionId,
+      }));
+    }
+    return toGame ? toGame(imports) : copyToProfile(imports, profileId);
+  };
+
+  const importFromPath = async (selected, profileId, options) => {
     let temporaryPath;
     try {
       let imports;
@@ -148,19 +161,11 @@ function createSaveGameOperations(config, userDataPath) {
         const importRoot = path.join(userDataPath, config.importTempFolder || gameId + '-save-import');
         await fs.mkdir(importRoot, { recursive: true });
         temporaryPath = await fs.mkdtemp(path.join(importRoot, 'extract-'));
-        await extractArchive(selected, temporaryPath);
+        await options.extractArchive(selected, temporaryPath);
         imports = await applySaveManifests(temporaryPath, await adapter.collectSaveFiles(temporaryPath));
       }
-      if (imports.length === 0) return { empty: true };
-      if (imports.some(item => !versionIds.includes(item.versionId ?? item.gameId))) {
-        const versionId = await chooseVersion(versions);
-        if (!versionIds.includes(versionId)) return;
-        imports = imports.map(item => ({
-          ...item,
-          versionId: versionIds.includes(item.versionId ?? item.gameId) ? (item.versionId ?? item.gameId) : versionId,
-        }));
-      }
-      return await copyToProfile(imports, profileId);
+      // The restore must finish before the extracted files are removed.
+      return await importSaves(imports, profileId, options);
     } finally {
       if (temporaryPath !== undefined) {
         await fs.rm(temporaryPath, { recursive: true, force: true }).catch(() => undefined);
@@ -271,6 +276,7 @@ function createSaveGameOperations(config, userDataPath) {
     },
     forgetAccount: selected => adapter.forgetManagedAccount(userDataPath, adapter.getSaveRoot(), selected),
     copyToProfile,
+    importSaves,
     importFromPath,
     requiresRestoreBackup: liveRestore !== undefined,
     prepareRestore,

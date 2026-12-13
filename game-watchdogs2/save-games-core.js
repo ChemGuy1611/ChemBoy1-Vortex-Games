@@ -122,13 +122,24 @@ async function scanAccounts(rootPath) {
   return accounts;
 }
 
-async function listManagedAccounts(userDataPath, rootPath) {
+function localSavePath(documents) {
+  return path.join(documents, 'CPY_SAVES', 'CPY', 'UPLAY', '2688');
+}
+
+async function listManagedAccounts(userDataPath, rootPath, documents) {
   const settings = await readAccountSettings(userDataPath);
   const ignored = new Set(settings.ignoredPaths.map(normalizePathKey));
   const byPath = new Map();
   for (const account of await scanAccounts(rootPath)) {
     const key = normalizePathKey(account.path);
     if (!ignored.has(key)) byPath.set(key, makeAccount(account.path, account.direct, settings.directVersions[key]));
+  }
+  if (documents) {
+    const local = localSavePath(documents);
+    const key = normalizePathKey(local);
+    if (!ignored.has(key) && (await listSaves(local)).length > 0) {
+      byPath.set(key, { ...makeAccount(local, true), label: 'CPY · 2688' });
+    }
   }
   for (const accountPath of settings.customPaths) {
     const key = normalizePathKey(accountPath);
@@ -169,11 +180,13 @@ async function addManagedAccount(userDataPath, rootPath, accountPath, versionId)
   return { ...account, versionId: settings.directVersions[normalizePathKey(accountPath)] ?? account.versionId };
 }
 
-async function forgetManagedAccount(userDataPath, rootPath, accountPath) {
+async function forgetManagedAccount(userDataPath, rootPath, accountPath, documents) {
   const settings = await readAccountSettings(userDataPath);
   settings.customPaths = settings.customPaths.filter(item => normalizePathKey(item) !== normalizePathKey(accountPath));
   delete settings.directVersions[normalizePathKey(accountPath)];
-  if (isDiscoveredAccount(rootPath, accountPath) && !settings.ignoredPaths.some(item => normalizePathKey(item) === normalizePathKey(accountPath))) {
+  const local = documents && normalizePathKey(localSavePath(documents)) === normalizePathKey(accountPath);
+  if ((local || isDiscoveredAccount(rootPath, accountPath))
+      && !settings.ignoredPaths.some(item => normalizePathKey(item) === normalizePathKey(accountPath))) {
     settings.ignoredPaths.push(path.resolve(accountPath));
   }
   await writeAccountSettings(userDataPath, settings);
@@ -499,11 +512,20 @@ class WatchDogs2SaveAdapter extends SaveGameAdapter {
   }
 
   getSaveRoot = getSaveRoot;
-  listManagedAccounts = listManagedAccounts;
+  constructor(getDocuments = () => undefined) {
+    super();
+    this.getDocuments = getDocuments;
+  }
+
+  listManagedAccounts(userDataPath, rootPath) {
+    return listManagedAccounts(userDataPath, rootPath, this.getDocuments());
+  }
   getProfileSavePath = getProfileSavePath;
   inspectSaveLocation = inspectSaveLocation;
   addManagedAccount = addManagedAccount;
-  forgetManagedAccount = forgetManagedAccount;
+  forgetManagedAccount(userDataPath, rootPath, accountPath) {
+    return forgetManagedAccount(userDataPath, rootPath, accountPath, this.getDocuments());
+  }
   readProgress = readSaveProgress;
 }
 

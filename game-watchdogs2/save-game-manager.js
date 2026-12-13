@@ -2,6 +2,7 @@
 
 const { createSaveGameOperations } = require('./save-game-operations.js');
 const { isSaveGameAdapter } = require('./save-game-adapter.js');
+const path = require('node:path');
 const React = require('react');
 const { MainPage, Table, IconBar, selectors, util } = require('vortex-api');
 const { Button, Alert } = require('react-bootstrap');
@@ -45,6 +46,8 @@ function saveAttributes(rowAction, t) {
       name: t('Save'),
       description: t('Save file'),
       calc: save => save.name,
+      customRenderer: save => e('span', { title: save.path }, save.name,
+        save.snapshotLabel ? e('small', { className: 'text-muted' }, ' · ' + save.snapshotLabel) : null),
       placement: 'table',
       isDefaultVisible: true,
       isDefaultSort: true,
@@ -266,37 +269,48 @@ function SaveGamesPage(props) {
     ]);
   };
 
-  const reportProfileImport = async ({ copied, duplicates }, profile) => {
-    await api.sendNotification({
-      id: `${gameId}-profile-save-imported`,
-      type: copied > 0 ? 'success' : 'info',
-      message: t('Imported {{count}} save files into profile “{{profile}}”. {{duplicates}} duplicates were skipped. {{provider}} saves were not changed.', { count: copied, profile: profile.name, duplicates, provider: config.liveSourceName }),
-    });
-  };
-
-  const importSaves = () => runBusy(async () => {
+  const importSaves = rows => runBusy(async () => {
     const profile = requireDestinationProfile();
-    const selected = await api.selectFile({
+    const selected = rows ? undefined : await api.selectFile({
       title: t('Choose a {{game}} save or save archive', { game: gameName }),
       filters: [{ name: t('{{game}} saves', { game: gameName }), extensions: config.importExtensions }],
     });
-    if (selected === undefined) return;
+    if (!rows && selected === undefined) return;
 
-    const result = await operations.importFromPath(selected, profile.id, {
-      extractArchive: (source, destination) => new util.SevenZip().extractFull(source, destination),
-      chooseVersion: async versions => {
-        const choices = new Map(versions.map(version => [t(version.label), version.id]));
-        const action = await chooseAction(t('Choose the game version for saves without a folder name'), {
+    const toGame = t('To game');
+    const profileOnly = t('Profile only');
+    const destination = await chooseAction(t('Where should these saves go?'), {
+      text: rows ? rows.map(row => row.name).join(', ') : selected,
+      message: noAccounts
+        ? t('Use Add save location to find your game saves. Profile only stores a backup in “{{profile}}”.', { profile: profile.name })
+        : t('To game lets you review the destination slots. Profile only stores a backup in “{{profile}}” without changing the game.', { profile: profile.name }),
+    }, noAccounts ? [profileOnly] : [toGame, profileOnly]);
+    if (destination === undefined) return;
+
+    const options = {
+      toGame: destination === toGame ? restoreSaves : undefined,
+      extractArchive: (source, target) => new util.SevenZip().extractFull(source, target),
+      chooseVersion: async variants => {
+        const choices = new Map(variants.map(version => [t(version.label), version.id]));
+        const action = await chooseAction(t('Choose the game version'), {
           text: t('The files do not identify their save variant.'),
         }, [...choices.keys()]);
         return choices.get(action);
       },
-    });
+    };
+    const result = rows
+      ? await operations.importSaves(rows, profile.id, options)
+      : await operations.importFromPath(selected, profile.id, options);
     if (result === undefined) return;
     if (result.empty) throw new Error(t('No {{extension}} save files were found.', { extension: saveExtension }));
     await reloadSaveLists({ backups: true });
-
-    await reportProfileImport(result, profile);
+    await api.sendNotification({
+      id: `${gameId}-profile-save-imported`,
+      type: result.copied > 0 ? 'success' : 'info',
+      message: result.copied > 0
+        ? t('Added {{count}} to Backup for “{{profile}}”. Skipped {{duplicates}} duplicates. Use To game to play.', { count: result.copied, duplicates: result.duplicates, profile: profile.name })
+        : t('Already in Backup for “{{profile}}”. Game slots are unchanged. Use To game to play.', { profile: profile.name }),
+    });
   });
 
   const addAccountFolder = () => runBusy(async () => {
@@ -327,16 +341,11 @@ function SaveGamesPage(props) {
 
   });
 
-  const copySelectedToProfile = (rows, sourceKind) => runBusy(async () => {
+  const copySelectedToProfile = rows => runBusy(async () => {
     const profile = requireDestinationProfile();
     const result = await operations.copyToProfile(rows, profile.id, chooseLocationVersion);
     if (result === undefined) return;
     await reloadSaveLists({ backups: true });
-    if (sourceKind === 'mod') {
-      await reportProfileImport(result, profile);
-      return;
-    }
-
     const { copied: backedUp, duplicates } = result;
 
     await api.sendNotification({
@@ -346,7 +355,7 @@ function SaveGamesPage(props) {
     });
   });
 
-  const applyProfileSaves = async rows => runBusy(async () => {
+  const restoreSaves = async rows => {
     if (accounts.length === 0) throw new Error(t('Add or locate a {{source}} save location first.', { source: config.liveSourceName }));
     let account;
     if (accounts.length === 1) account = accounts[0];
@@ -374,8 +383,8 @@ function SaveGamesPage(props) {
       message: planRestore
         ? [
           t('Close the game before restoring. Existing files in the destination slots will be backed up to “{{profile}}”.', { profile: destinationProfile.name }),
-          ...restorePlan.destinations.flatMap(({ version, plan }) => plan.map(({ save, targetName }) =>
-            `${versionNames[version] || version}: ${save.name} → ${targetName}`)),
+          ...restorePlan.destinations.flatMap(({ directory, plan }) => plan.map(({ save, targetName }) =>
+            `${save.name} → ${path.join(directory, targetName)}`)),
         ].join('\n')
         : t('Existing save files will be kept.'),
     }, [t('Import')]);
@@ -396,9 +405,11 @@ function SaveGamesPage(props) {
     await api.sendNotification({
       id: `${gameId}-saves-applied`,
       type: imported > 0 ? 'success' : 'info',
-      message: t('Imported {{count}} save files into {{games}}. {{duplicates}} duplicates were skipped.', { count: imported, games: restorePlan.versionIds.map(id => versionNames[id] || id).join(', '), duplicates }),
+      message: imported > 0
+        ? t('Copied {{count}} to {{location}}. Skipped {{duplicates}} identical saves.', { count: imported, location: account.path, duplicates })
+        : t('The selected saves are already in {{location}}.', { location: account.path }),
     });
-  });
+  };
 
   const deleteSelectedSaves = async rows => runBusy(async () => {
     if (rows.length === 0 || rows.some(row => row.kind === 'mod')) return;
@@ -446,7 +457,7 @@ function SaveGamesPage(props) {
     {
       icon: 'import',
       title: 'Import saves',
-      action: importSaves,
+      action: () => importSaves(),
       condition: () => busy || destinationProfile !== undefined
         ? readyForSaveOperation() : t('Create a {{game}} Vortex profile first.', { game: gameName }),
       position: 10,
@@ -478,9 +489,9 @@ function SaveGamesPage(props) {
   ];
 
   const sourceActions = {
-    live: { label: t('Backup'), run: rows => copySelectedToProfile(rows, 'live') },
-    profile: { label: t('To game'), run: applyProfileSaves },
-    mod: { label: t('Import'), run: rows => copySelectedToProfile(rows, 'mod') },
+    live: { label: t('Backup'), run: copySelectedToProfile },
+    profile: { label: t('To game'), run: rows => runBusy(() => restoreSaves(rows)) },
+    mod: { label: t('Import'), run: importSaves },
   };
   const tableData = [
     ...liveSaves.map(save => ({
@@ -497,6 +508,7 @@ function SaveGamesPage(props) {
       ...save,
       id: `profile:${encodeURIComponent(save.path)}`,
       kind: 'profile',
+      snapshotLabel: save.snapshotId?.replace(/^snapshot-/, '').slice(0, 8),
       source: `${t('Backup')}: ${t('Profile')} ${save.profileName} · ${versionNameForSave(save)}`,
       actionLabel: sourceActions.profile.label,
       actionTitle: t('Copy this profile backup into a save location'),
@@ -509,7 +521,7 @@ function SaveGamesPage(props) {
       kind: 'mod',
       source: `${t('Mod')}: ${mod.name}`,
       actionLabel: sourceActions.mod.label,
-      actionTitle: t('Import into profile “{{profile}}”', { profile: destinationProfile?.name || t('none') }),
+      actionTitle: t('Choose To game or Profile only'),
       actionDisabled: busy || destinationProfile === undefined,
       progressLabel: formatProgressLabel(save.progress, t),
     }))),

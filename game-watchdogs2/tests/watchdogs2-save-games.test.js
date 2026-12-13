@@ -652,3 +652,62 @@ test("snapshot batches skip unchanged slots and deduplication skips unrelated hi
   const newer = saves.find(save => save.snapshotId !== original.snapshotId);
   assert.deepEqual(saves.filter(save => save.snapshotId === newer.snapshotId).map(save => save.name), ["2.save"]);
 });
+
+test("profile duplicates do not block importing into a free redirected local slot", async (t) => {
+  const root = await makeFixture(t);
+  const documents = path.join(root, "redirected");
+  const adapter = new WatchDogs2SaveAdapter(() => documents);
+  t.mock.method(adapter, "getSaveRoot", () => path.join(root, "launcher"));
+  for (const id of ["A", "B"]) await writeSave(path.join(root, "launcher", id, "2688"), "2.save", id);
+  const local = path.join(documents, "CPY_SAVES", "CPY", "UPLAY", "2688");
+  const first = await writeSave(local, "1.save", "companion");
+  const second = await writeSave(local, "2.save", "playable");
+  const mod = path.join(root, "mod");
+  const source = await writeSave(path.join(mod, "2688"), "4.save", "new");
+  const ops = createSaveGameOperations({ ...config, adapter }, root);
+  const [{ files }] = await ops.scanInstalledSaveMods({ m: { mod: {}, installPath: mod } });
+  const { accounts } = await ops.scanLive();
+  assert.equal(accounts.length, 3);
+  const target = accounts.find(item => item.path === local);
+  assert.equal(target.versionId, "2688");
+  const profile = adapter.getProfileSavePath(root, "default", "2688");
+  await writeSave(path.join(profile, "snapshot-old", "set-1"), "4.save", "old");
+  assert.deepEqual(await ops.importSaves(files, "default", {}), { copied: 1, duplicates: 0 });
+  assert.deepEqual(await ops.importSaves(files, "default", {}), { copied: 0, duplicates: 1 });
+  const backups = await ops.readProfileSaves([{ id: "default", name: "Default" }]);
+  assert.equal(new Set(backups.map(item => item.path)).size, 2);
+  assert.equal(new Set(backups.map(item => item.snapshotId)).size, 2);
+  await assert.rejects(fs.stat(path.join(local, "4.save")), { code: "ENOENT" });
+  const options = {
+    chooseVersion: () => "2688",
+    toGame: async rows => ops.restore(await ops.prepareRestore(rows, target, "default")),
+  };
+  assert.deepEqual(await ops.importSaves(files, "default", options), { imported: 1, duplicates: 0 });
+  assert.deepEqual(await ops.importFromPath(source, "default", options), { imported: 0, duplicates: 1 });
+  assert.equal(await fs.readFile(path.join(local, "4.save"), "utf8"), "new");
+  assert.equal(await fs.readFile(first, "utf8"), "companion");
+  assert.equal(await fs.readFile(second, "utf8"), "playable");
+  assert.equal((await ops.scanLive()).liveSaves.length, 5);
+  await ops.forgetAccount(local);
+  assert.equal((await ops.scanLive()).accounts.length, 2);
+  await ops.addAccount(local);
+  assert.equal((await ops.scanLive()).accounts.length, 3);
+});
+
+test("unknown mod versions ask once and cancellation leaves both destinations untouched", async (t) => {
+  const root = await makeFixture(t);
+  const mod = path.join(root, "mod");
+  await writeSave(mod, "2.save", "slot");
+  const ops = createSaveGameOperations(config, root);
+  const [{ files }] = await ops.scanInstalledSaveMods({ m: { mod: {}, installPath: mod } });
+  assert.equal(files[0].versionId, undefined);
+  let prompts = 0;
+  assert.equal(await ops.importSaves(files, "default", {
+    chooseVersion: () => { prompts++; },
+    toGame: () => assert.fail("cancelled"),
+  }), undefined);
+  assert.equal(prompts, 1);
+  assert.deepEqual(await fs.readdir(root), ["mod"]);
+  await ops.importSaves(files, "default", { chooseVersion: () => "3619" });
+  assert.deepEqual((await ops.readProfileSaves([{ id: "default" }])).map(item => item.versionId), ["3619"]);
+});

@@ -1,6 +1,6 @@
 'use strict';
 
-const { adapter } = require('./save-games-core.js');
+const { WatchDogs2SaveAdapter } = require('./save-games-core.js');
 
 module.exports = {
   gameId: 'watchdogs2',
@@ -9,7 +9,7 @@ module.exports = {
   menuTitle: 'Save games',
   pageTitle: 'Saves',
   pageId: 'watchdogs2-savegames',
-  description: 'Sources: Ubisoft Connect and Epic cloud, Steam, Vortex backups, mods, and added folders.',
+  description: 'Import a mod or file with To game to play it, or Profile only to keep a backup. Use Add save location if your game folder is missing.',
   priority: 50,
   liveSourceName: 'Ubisoft Connect',
   saveExtension: '.save',
@@ -21,5 +21,5 @@ module.exports = {
     { id: '2688', folder: '2688', label: 'Ubisoft Connect / Epic cloud (2688)' },
     { id: '3619', folder: '3619', label: 'Steam via Ubisoft Connect (3619)' },
   ],
-  adapter,
+  adapter: new WatchDogs2SaveAdapter(() => require('vortex-api').util.getVortexPath('documents')),
 };
