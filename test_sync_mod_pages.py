@@ -6,15 +6,13 @@ made: a local fake server answers the PATCH and the v1 page read is replaced by 
 repo, the backup folder and the API are all temporary or fake, so nothing in the working tree
 is touched.
 
-Covers: the summary builder, the v1 -> BBCode conversion, the report mode, the first-push gate
-(no PATCH, no files), --dry-run (no files), a 422 (backup kept, no state), a backup that does
-not read back (aborts before the PATCH), a forced first push (PATCH body, state, pushed body),
-an unchanged file (skipped although v1 is stale), a second push (no --force needed, backup
-holds the last-pushed body), backup names never overwriting each other, --backup (snapshot
-read back, no PATCH, last-pushed source, altered read-back errors), --pull / --write, the
-[summary] note (appended to the summary, never sent as page text), special-statement
-classification, --specials (worklist), --mark-reviewed (refused until carried over, --force
-accepts the drop) and the reviewed push gate (re-gated when the live page changes).
+Covers: the summary builder, the v1 -> BBCode conversion, the report mode, --dry-run (no
+files), a 422 (backup kept, no state), a backup that does not read back (aborts before the
+PATCH), a first push over different live text (PATCH body, state, pushed body), an unchanged
+file (skipped although v1 is stale), a second push (backup holds the last-pushed body), backup
+names never overwriting each other, --backup (snapshot read back, no PATCH, last-pushed source,
+altered read-back errors), --pull / --write, the [summary] note (appended to the summary, never
+sent as page text), special-statement classification and --specials (worklist).
 
 Run it after any change to sync_mod_pages.py, nexus_v3_patch_json, or the description format
 the summary builder reads (generate_notes.js Supported Versions list).
@@ -184,20 +182,14 @@ def main():
         assert run("report", ids=("nourl",))[0]["status"] == "no-url"
         print("report ok")
 
-        # first-push gate: never pushed, live differs, no --force
-        r = run("push")[0]
-        assert r["status"] == "gated" and not seen, (r, seen)
-        assert not os.path.exists(backups), "the gate must not create backups"
-        print("gate ok: skipped, no PATCH, nothing written")
-
-        # dry run, even with --force
-        r = run("push", force=True, dry_run=True)[0]
+        # dry run
+        r = run("push", dry_run=True)[0]
         assert r["status"] == "would-push" and not seen and not os.path.exists(backups), (r, seen)
         print("dry-run ok")
 
         # 422: error, backup kept, no state recorded
         api.fail_status = 422
-        r = run("push", force=True)[0]
+        r = run("push")[0]
         assert r["status"] == "error" and "422" in r["msg"], r
         assert len(seen) == 1
         assert not os.path.exists(os.path.join(backups, smp.STATE_FILE)), "a failed push must not record state"
@@ -226,14 +218,14 @@ def main():
         for label, writer in (("unparseable", corrupt), ("different content", truncate)):
             smp.write_json_atomic = writer
             try:
-                r = run("push", force=True)[0]
+                r = run("push")[0]
             finally:
                 smp.write_json_atomic = real_write
             assert r["status"] == "error" and "backup" in r["msg"] and not seen, (label, r, seen)
         print("backup read-back failure ok: unparseable and altered backups both abort before PATCH")
 
-        # forced first push
-        r = run("push", force=True)[0]
+        # first push: a page never pushed before is replaced although its live text differs
+        r = run("push")[0]
         assert r["status"] == "pushed", r
         assert len(seen) == 1 and seen[0]["path"] == "/mods/4242", seen
         sent = seen[0]["body"]
@@ -243,7 +235,7 @@ def main():
         assert list(state) == ["4242"] and state["4242"]["id"] == "fake", state
         body_file = os.path.join(backups, *state["4242"]["body_file"].split("/"))
         assert open(body_file, encoding="utf-8").read().strip() == REPO_BODY.strip()
-        print("force push ok: PATCH /mods/4242 with summary + description, state and pushed body saved")
+        print("first push ok: PATCH /mods/4242 with summary + description, state and pushed body saved")
         seen.clear()
 
         # unchanged file: v1 is stale (the stub keeps serving LIVE_V1) but the state says it was pushed
@@ -251,7 +243,7 @@ def main():
         assert r["status"] == "unchanged" and not seen, (r, seen)
         print("state skip ok: unchanged, no PATCH although v1 is stale")
 
-        # changed file: no --force needed; the backup holds the LAST-PUSHED body, not the stale v1 text
+        # changed file: the backup holds the LAST-PUSHED body, not the stale v1 text
         write_repo(REPO_BODY + "[*]extra line[/*]\n")
         r = run("push")[0]
         assert r["status"] == "pushed" and len(seen) == 1, (r, seen)
@@ -261,7 +253,7 @@ def main():
         rec = json.load(open(os.path.join(backups, "fake", newest), encoding="utf-8"))
         assert rec["source"] == "last-pushed" and rec["description"].strip() == REPO_BODY.strip(), rec["source"]
         assert rec["v1_response"]["description"] == LIVE_V1["description"], "the raw v1 body is kept for the record"
-        print("second push ok: no --force, backup source=last-pushed holds the previous push")
+        print("second push ok: backup source=last-pushed holds the previous push")
         seen.clear()
 
         # --backup: snapshot only, never a PATCH; a pushed page is saved from its last push
@@ -302,43 +294,22 @@ def main():
         assert len(os.listdir(os.path.join(backups, "fake"))) == count
         print("pull dry-run ok")
 
-        # specials + reviewed ledger (no push state, so the page reads as never pushed)
-        reviewed_path = os.path.join(backups, smp.REVIEWED_FILE)
+        # specials (no push state, so the page reads as never pushed)
         write_repo(REPO_BODY)
         r = run("specials")[0]
         assert r["status"] == "specials" and {s["kind"] for s in r["specials"]} == {"special", "summary"}, r
         worklists = os.listdir(os.path.join(backups, smp.SPECIALS_DIR))
         assert len(worklists) == 1 and worklists[0].endswith("_specials.md"), worklists
-        r = run("review")[0]
-        assert r["status"] == "not-reviewed" and not os.path.exists(reviewed_path), r
-        r = run("push")[0]
-        assert r["status"] == "gated" and "not reviewed" in r["msg"] and not seen, r
-        print("specials ok: statements listed, worklist saved, review refused, push still gated")
+        print("specials ok: statements listed, worklist saved")
 
         carried = REPO_BODY + "Old text\nsecond line\nend\n[summary]old summary[/summary]\n"
         write_repo(carried)
         assert run("specials")[0]["status"] == "clean"
-        assert run("review")[0]["status"] == "reviewed" and os.path.exists(reviewed_path)
         r = run("push")[0]
         assert r["status"] == "pushed" and len(seen) == 1, (r, seen)
         sent = seen[0]["body"]
         assert "[summary]" not in sent["description"] and sent["summary"].endswith("supported. old summary"), sent
-        print("reviewed push ok: no --force, [summary] note kept off the page and appended to the summary")
-        seen.clear()
-
-        # a review only covers the live text it saw
-        os.remove(os.path.join(backups, smp.STATE_FILE))
-        write_repo(REPO_BODY)
-        smp.nexus_get_mod = lambda domain, mod_id, key: (
-            dict(LIVE_V1, summary="edited on the site", domain_name=domain, mod_id=mod_id), "1999")
-        r = run("push")[0]
-        assert r["status"] == "gated" and "changed since" in r["msg"] and not seen, r
-        # --force on the review accepts dropping what is not carried over
-        assert run("review")[0]["status"] == "not-reviewed"
-        assert run("review", force=True)[0]["status"] == "reviewed"
-        r = run("push")[0]
-        assert r["status"] == "pushed" and len(seen) == 1, (r, seen)
-        print("review gate ok: live change re-gates, --force review accepts the drop")
+        print("carried push ok: [summary] note kept off the page and appended to the summary")
 
     api.close()
     print("ALL OK")

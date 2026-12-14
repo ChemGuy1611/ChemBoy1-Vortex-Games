@@ -10,6 +10,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | --- | --- | --- |
 | Combo Mods (pak + UE4SS script/DLL together) | both a `Content` and a `Binaries` folder | `FairlightConcept` |
 | Blueprint Mods (LogicMods) | a `LogicMods` folder | `FairlightConcept\Content\Paks\LogicMods` |
+| E-Day Mod Settings | a `ModSettings.json` file | `FairlightConcept\Content\Paks\~mods` |
 | Pak Mods | a `.pak` file | `FairlightConcept\Content\Paks\~mods` |
 | UE4SS | a `dwmapi.dll` file | `FairlightConcept\Binaries\Win64` |
 | UE4SS Script Mods (Lua) | a `.lua` file and a `Scripts` folder | `FairlightConcept\Binaries\Win64\ue4ss\Mods` |
@@ -78,6 +79,21 @@ Installs to: `FairlightConcept\Content\Paks\LogicMods`
 
 - Putting the `.pak` at the top level of the archive with no `LogicMods` folder. Vortex then treats it as an ordinary pak mod, so the blueprint mod does not load. If the pak holds a `ModActor` asset, Vortex offers the player a button to move it to `LogicMods`, but only if they accept it.
 - Renaming the folder (`Logic_Mods`, `logicmod`, `BPMods`) - the name must be exactly `LogicMods`.
+
+## E-Day Mod Settings
+
+This installer handles the E-Day Mod Settings mod itself, not the mods it controls. Those are regular pak mods.
+
+**Requirements:**
+
+- Recognised by a file named `ModSettings.json` at any level of the archive.
+- Everything in that file's folder is installed, subfolders included. Files outside it, such as the launcher program, are not.
+
+Installs to: `FairlightConcept\Content\Paks\~mods`
+
+**Common mistakes:**
+
+- Do not name a file in your own mod `ModSettings.json` - the archive will be treated as E-Day Mod Settings.
 
 ## Pak Mods
 

@@ -61,8 +61,8 @@ Steps performed per extension:
        override when the v3 list 404s); default: skip; use --upload to enable.
        If Nexus answers HTTP 429 (Cloudflare rate limit), the whole run stops at that
        extension: the rest are left untouched and the re-run command is printed
-       (keeping the run's --upload-delay, --no-open, --edit-changelog,
-       --push-description and --force).
+       (keeping the run's --upload-delay, --no-open, --edit-changelog and
+       --push-description).
        The limit caps the number of uploads per IP address (roughly 200), not their
        speed, so switch IP (for example toggle a VPN) before re-running.
        --upload-delay SECONDS pauses after each upload. The
@@ -95,12 +95,8 @@ Once per run, after every extension has been processed:
 
     With --push-description, push each regenerated DESCRIPTION.bbcode (and the summary built
     from it) to the extension's Nexus mod page through sync_mod_pages.push_pages. Works with
-    or without --upload. Backup first; a page this tooling has never pushed is SKIPPED when
-    the live text differs from the file, unless sync_mod_pages.py --mark-reviewed recorded
-    that live text after its special statements were carried into the file. Otherwise its
-    first push is done by hand with sync_mod_pages.py --push --force, or here with --force
-    (pushes it anyway, overwriting the live text; the backup still lands first). A failed or skipped push warns and never
-    fails the release. Not run when the description batch itself failed. Skipped with
+    or without --upload. Replaces the live text, after saving a copy of it. A failed push
+    warns and never fails the release. Not run when the description batch itself failed. Skipped with
     --dry-run.
 
     All three doc generators are skipped for helper extensions that released
@@ -123,7 +119,6 @@ Usage:
     python release_extension.py EXT_ID [EXT_ID ...] --upload --upload-delay 15
     python release_extension.py EXT_ID --edit-changelog
     python release_extension.py EXT_ID --push-description
-    python release_extension.py EXT_ID --push-description --force
 
 Environment variables:
     SEVENZIP_PATH   (optional, default: C:\\Program Files\\7-Zip\\7z.exe)
@@ -667,15 +662,7 @@ def main():
         "--push-description",
         action="store_true",
         help="Push the regenerated DESCRIPTION.bbcode (and its summary) to each game's Nexus page "
-             "via sync_mod_pages.py. Backup first; a never-pushed page whose live text differs is "
-             "skipped unless sync_mod_pages.py --mark-reviewed recorded it, or until pushed once "
-             "by hand with --force. Needs NEXUS_API_KEY.",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="With --push-description: push a never-pushed page even though its live text "
-             "differs from DESCRIPTION.bbcode (overwrites the live text; backup still taken first).",
+             "via sync_mod_pages.py, replacing the live text. Needs NEXUS_API_KEY.",
     )
     parser.add_argument(
         "--upload-delay",
@@ -687,8 +674,6 @@ def main():
              "of uploads per IP address rather than their speed.",
     )
     args = parser.parse_args()
-    if args.force and not args.push_description:
-        parser.error("--force only applies with --push-description")
 
     upload = True if args.upload else False
 
@@ -785,12 +770,12 @@ def main():
                     else:
                         print(f"  Pushing DESCRIPTION.bbcode to the Nexus page ({label})...")
                         try:
-                            pushed = push_pages(game_saved, force=args.force)
+                            pushed = push_pages(game_saved)
                         except Exception as e:
                             print(f"  WARNING - description push failed: {e}")
                         else:
                             for r in pushed:
-                                if r["status"] in ("error", "gated"):
+                                if r["status"] == "error":
                                     print(f"  WARNING - {r['id']}: description not pushed ({r['status']})")
 
         uploaded = [gid for gid, r in details.items() if r.get("uploaded")]
@@ -820,8 +805,7 @@ def main():
                   + (f" --upload-delay {args.upload_delay:g}" if args.upload_delay else "")
                   + (" --no-open" if args.no_open else "")
                   + (" --edit-changelog" if args.edit_changelog else "")
-                  + (" --push-description" if args.push_description else "")
-                  + (" --force" if args.force else ""))
+                  + (" --push-description" if args.push_description else ""))
     # A failed upload is a failed release even though the zip step succeeded.
     upload_failed = any(r.get("upload_failed") for r in details.values())
     return 1 if (failed or interrupted or upload_failed) else 0

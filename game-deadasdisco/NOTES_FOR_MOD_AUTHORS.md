@@ -14,6 +14,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | UE4SS | a `dwmapi.dll` file | `Pagoda\Binaries\Win64` |
 | UE4SS Script Mods (Lua) | a `.lua` file and a `Scripts` folder | `Pagoda\Binaries\Win64\ue4ss\Mods` |
 | UE4SS DLL Mods (C++) | a `.dll` file and a `dlls` folder | `Pagoda\Binaries\Win64\ue4ss\Mods` |
+| FMOD Sound Banks | a `.bank` file | `Pagoda\Content\FMOD\Banks\Desktop` |
 | Root / Game Folder Mods | a top-level folder such as `Pagoda`, `Engine` or `Content` | the game folder |
 | Config File Mods | a config file such as `engine.ini` or `game.ini` | the game's config folder |
 | Save Game Files | a `.sav` file | the game's save folder |
@@ -162,6 +163,12 @@ Installs to: `Pagoda\Binaries\Win64\ue4ss\Mods`
 **Common mistakes:**
 
 - A bare `.dll` with no `dlls` folder is not recognised as a UE4SS DLL mod and will reach the fallback installer.
+
+## FMOD Sound Banks
+
+Recognised when the archive contains a `.bank` file.
+
+Installs to: `Pagoda\Content\FMOD\Banks\Desktop`
 
 ## Root / Game Folder Mods
 

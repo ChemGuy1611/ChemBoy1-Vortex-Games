@@ -2,8 +2,8 @@
 Name: Dead As Disco Vortex Extension
 Structure: Unreal Engine 4-5 Game
 Author: ChemBoy1
-Version: 1.1.3
-Date: 2026-11-23
+Version: 1.2.0
+Date: 2026-12-14
 Notes:
 -
 ////////////////////////////////////////////////*/
@@ -245,6 +245,13 @@ const ROOT_FOLDER = EPIC_CODE_NAME;
 //const ROOTSUB_NAME = "Root Sub-Folders";
 const ROOTSUB_PATH = EPIC_CODE_NAME;
 
+//FMOD sound banks - most sound mods ship the .bank files loose, with no folders
+const FMOD_ID = `${GAME_ID}-fmodbank`;
+const FMOD_NAME = "FMOD Sound Banks";
+const FMOD_PATH = path.join(EPIC_CODE_NAME, "Content", "FMOD", "Banks", "Desktop");
+const FMOD_EXTS = [".bank"];
+const FMOD_BACKUP_STRING = "backup"; //start of the folder name some mods ship the original banks in
+
 const CONFIG_ID = `${GAME_ID}-config`;
 const CONFIG_NAME = `Config (${CONFIG_LOC})`;
 let CONFIG_PATH = CONFIG_PATH_DEFAULT;
@@ -445,7 +452,7 @@ const IGNORE_DEPLOY = [
   path.join("**", "license!(*.*)"),
   path.join("**", "license*.{txt,md,rtf,pdf,html,htm}"),
 ];
-let MODTYPE_FOLDERS = [PAK_PATH, PAK_ALT_PATH];
+let MODTYPE_FOLDERS = [PAK_PATH, PAK_ALT_PATH, FMOD_PATH];
 if (ue4ssLoadOrder) {
   //LogicMods are only loaded when UE4SS's BPModLoaderMod is present
   MODTYPE_FOLDERS.push(LOGICMODS_PATH);
@@ -514,6 +521,12 @@ const spec = {
       name: ROOT_NAME,
       priority: "high",
       targetPath: "{gamePath}",
+    },
+    {
+      id: FMOD_ID,
+      name: FMOD_NAME,
+      priority: "high",
+      targetPath: path.join("{gamePath}", FMOD_PATH),
     },
   ],
   discovery: {
@@ -1445,6 +1458,55 @@ async function installDll(api, files, fileName) {
   instructions.push(setModTypeInstruction);
   instructions.push(MOD_ATTRIBUTE);
   return Promise.resolve({ instructions });
+}
+
+//Test for FMOD sound bank files
+function testFmod(files, gameId) {
+  const isBank = files.some((file) => FMOD_EXTS.includes(path.extname(file).toLowerCase()));
+  let supported = gameId === spec.game.id && isBank;
+
+  // Test for a mod installer.
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Install FMOD sound bank files. The game reads every bank from one folder, so they are copied flat.
+//Banks in a backup folder are the game's originals and would undo the mod.
+async function installFmod(api, files) {
+  const banks = files.filter(
+    (file) =>
+      FMOD_EXTS.includes(path.extname(file).toLowerCase()) &&
+      !path
+        .dirname(file)
+        .split(path.sep)
+        .some((seg) => seg.toLowerCase().startsWith(FMOD_BACKUP_STRING)),
+  );
+  const names = new Set(banks.map((file) => path.basename(file).toLowerCase()));
+  //the same bank more than once means the archive holds several versions to choose from
+  const installFiles =
+    names.size < banks.length ? await chooseFilesToInstall(api, banks, FMOD_EXTS) : banks;
+  const instructions = installFiles.map((file) => {
+    return {
+      type: "copy",
+      source: file,
+      destination: path.basename(file),
+    };
+  });
+  instructions.push({ type: "setmodtype", value: FMOD_ID });
+  return { instructions };
 }
 
 //Installer test for Root folder files
@@ -3506,6 +3568,7 @@ function applyGame(context, gameSpec) {
       installDll(context.api, files, fileName),
     );
   }
+  context.registerInstaller(FMOD_ID, 38, testFmod, (files) => installFmod(context.api, files)); //above Root, which would install the backup folder some sound mods ship
   context.registerInstaller(ROOT_ID, 39, testRoot, installRoot);
   context.registerInstaller(CONFIG_ID, 41, testConfig, (files) =>
     installConfig(context.api, files),

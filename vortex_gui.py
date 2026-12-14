@@ -1944,7 +1944,6 @@ class DescriptionEditorDialog(QDialog):
             "Push Description to Nexus", [self._game_id],
             flags=[
                 ("--dry-run", "Dry run (send nothing)", False),
-                ("--force", "Overwrite a page never pushed before, even when its live text differs", False),
             ],
             parent=self,
         )
@@ -2647,11 +2646,7 @@ class MainWindow(QMainWindow):
         if dlg is None:
             return
         ids = self._selected_ids()
-        extra = dlg.extra_args()
-        if "--push-description" in extra:
-            # The GUI push always overwrites the live page text, so skip the first-push gate.
-            extra.append("--force")
-        self._run([[PYTHON, os.path.join(REPO_ROOT, "release_extension.py")] + ids + extra],
+        self._run([[PYTHON, os.path.join(REPO_ROOT, "release_extension.py")] + ids + dlg.extra_args()],
                   "release_extension.py")
 
     def _on_port_to_template(self):

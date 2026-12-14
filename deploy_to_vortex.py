@@ -49,7 +49,9 @@ Arguments:
 Environment variables:
     VORTEX_PLUGINS_DIR  Optional. Target plugins directory. Read by vortex_utils
                         at import time, so setting it changes where this script
-                        deploys. Defaults to %ProgramData%\\vortex\\plugins.
+                        deploys. Defaults to %ProgramData%\\vortex\\plugins when
+                        that folder exists (Multi-User Mode), else
+                        %APPDATA%\\Vortex\\plugins.
     VORTEX_DEV_PLUGINS_DIR
                         Optional. Target plugins directory for --dev. Read by
                         vortex_utils at import time. Defaults to

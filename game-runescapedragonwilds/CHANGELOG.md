@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.3] - 2026-12-14
+
+- Changed: UE4SS now downloads from the modding community's UE4SS v4.0.0 page. If you already have UE4SS installed, remove it first, then click the Download UE4SS button.
+- Fixed: The Xbox / Game Pass version now downloads the UE4SS file made for it.
+
 ## [1.3.2] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

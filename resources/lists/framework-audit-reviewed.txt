@@ -47,11 +47,13 @@ blackmythwukong|mod:19|Older game-specific UE4SS build, not updated since 2024. 
 dragonballsparkingzero|mod:101|Reloaded-II (Ryo) audio mod. Reloaded-II mods are not supported by the Unreal extensions.
 dragonballsparkingzero|file:pluginsettings.ini|SparkingZERO Mod Loader plugin config inside the plugin's Config folder. The plugin installer keeps the folder whole.
 dragonballsparkingzero|file:accesstransformers.ini|SparkingZERO Mod Loader plugin config inside the plugin's Config folder. The plugin installer keeps the folder whole.
+dragonquestmonstersthewitheredworld|mod:3|Mod Hub. UE4SS mod, also offered bundled with UE4SS. The UE4SS and script installers take both files and the mods built on it.
 dynastywarriors3completeeditionremastered|mod:7|Stock UE4SS repackaged for the game. The extension installs the same from GitHub.
 dynastywarriors3completeeditionremastered|file:manifest.json|Author build report at the archive root, not read by the game. Dropping it is harmless.
 dynastywarriors3completeeditionremastered|file:validation.json|Author build report at the archive root, not read by the game. Dropping it is harmless.
 farfarwest|mod:2|Game-specific UE4SS build. The extension installs it (UE4SS_PAGE_NO, since 1.1.1).
 finalfantasy7rebirth|mod:1181|Regular pak mod with a FOMOD installer, not a framework.
+finalfantasy7rebirth|mod:22|FF7RebirthFix. An .asi plugin with its own loader dll, packed from the game folder. The root installer places it correctly.
 hellisus|mod:43|Stock UE4SS dev package repackaged for the game. The extension installs UE4SS from GitHub.
 highonlife|UE4SS v3.0.1 experimental|Off-site link to a stock UE4SS GitHub build, which the extension installs.
 humanitz|file:hzmm.config.json|HumanitZ Mod Manager config inside UE4SS Lua mod folders, which the UE4SS script installer takes whole.
@@ -69,7 +71,7 @@ manorlords|file:mod_tool_manifest.json|ML-UE4SS Mod Loader (mod 229) manifest in
 manorlords|file:modconfigliveedit_default.json|Mod config menu defaults inside ML-UE4SS (mod 229) mod folders. The extension installs 229 as its UE4SS and an installer handles these mods.
 marvelrivals|Project Galacta|Main file is regular pak/ucas/utoc mod files. The .exe is a separate external manager app. No action needed.
 mortalkombat|MK1Hook|Does the same job as the loader the extension already integrates.
-runescapedragonwilds|mod:4|Game-specific UE4SS build. The extension already installs it (UE4SS_PAGE_NO).
+runescapedragonwilds|mod:4|Older game-specific UE4SS build (3.0.1). The extension installs the UE4SS v4.0.0 build on mod 935 instead (UE4SS_PAGE_NO).
 rvthereyet|RE-UE4SS Framework|Off-site link to stock UE4SS on GitHub, which the extension installs.
 rvthereyet|UE4SS experimental build|Off-site link to a stock UE4SS GitHub build, which the extension installs.
 rvthereyet|UE4SS Experimental Latest Release|Off-site link to the stock UE4SS GitHub release, which the extension installs.
@@ -134,6 +136,7 @@ burglingnomes|mod:2|Stock BepInEx repackaged for the game. The extension install
 hollowknightsilksong|mod:44|BepInEx plugin that hosts MelonLoader mods, not a replacement loader. The plugin installer takes it.
 mousepiforhire|mod:1|BepInEx loader patch. The extension already handles it (BEP_LOADER_PATCH).
 mousepiforhire|mod:7|Unstripped BepInEx build. Deliberately not used, the extension uses the loader patch instead.
+moonsweepers|mod:177|BepInEx BE repackaged with rebuilt parts for this Unity version. The extension covers the same need with stock BepInEx BE plus the BepInEx Patcher (mod 9).
 pcbuildingsimulator|mod:275|Content mod that bundles BepInEx and SebaDB, not a framework of its own.
 aska|mod:66|Named BepInEx BE build. The exact build is not needed, the newest BE the extension installs is best.
 storyofseasonsgrandbazaar|mod:121|Named BepInEx BE build. The exact build is not needed, the newest BE the extension installs is best.

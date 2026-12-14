@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.0] - 2026-12-14
+
+- Added: Installer for FMOD sound mods (.bank files). They now install to the game's sound bank folder instead of the Binaries folder.
+- Fixed: Sound mods that include a backup of the original files no longer install the backup instead of the mod. Reinstall any affected mods.
+
 ## [1.1.3] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

@@ -63,6 +63,7 @@ Mod types define where each category of mod gets deployed:
 | UE4SS LogicMods (Blueprint) | `deadasdisco-logicmods` | high | `{gamePath}/Pagoda/Content/Paks/LogicMods` |
 | Paks (no "~mods") | `deadasdisco-pakalt` | high | `{gamePath}/Pagoda/Content/Paks` |
 | Root Folder | `deadasdisco-root` | high | `{gamePath}` |
+| FMOD Sound Banks | `deadasdisco-fmodbank` | high | `{gamePath}/Pagoda/Content/FMOD/Banks/Desktop` |
 | UE Sortable Pak Mod | `deadasdisco-uesortablepak` | 25 | `{gamePath}/Pagoda/Content/Paks/~mods` |
 | UE4SS Script Mod | `deadasdisco-scripts` | 50 | `{gamePath}/Pagoda/Binaries/Win64/ue4ss/Mods` |
 | UE4SS DLL Mod | `deadasdisco-ue4ssdll` | 52 | `{gamePath}/Pagoda/Binaries/Win64/ue4ss/Mods` |
@@ -83,6 +84,7 @@ Installers run in priority order (lower number = tested first). The first instal
 | `deadasdisco-ue4ss` | 31 |
 | `deadasdisco-scripts` | 35 |
 | `deadasdisco-ue4ssdll` | 37 |
+| `deadasdisco-fmodbank` | 38 |
 | `deadasdisco-root` | 39 |
 | `deadasdisco-config` | 41 |
 | `deadasdisco-save` | 43 |

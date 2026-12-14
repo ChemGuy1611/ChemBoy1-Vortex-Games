@@ -79,6 +79,7 @@ Installers run in priority order (lower number = tested first). The first instal
 | --- | --- |
 | `gearsofwareday-ue4sscombo` | 26 |
 | `gearsofwareday-logicmods` | 27 |
+| `gearsofwareday-modsettings` | 28 |
 | `gearsofwareday-uesortablepak` | 29 |
 | `gearsofwareday-ue4ss` | 31 |
 | `gearsofwareday-scripts` | 35 |

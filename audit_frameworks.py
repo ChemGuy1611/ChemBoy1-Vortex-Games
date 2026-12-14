@@ -35,6 +35,9 @@ Two signals, both from the Nexus v2 GraphQL API:
    name recurring across many mods, even when no mod declares a requirement. Noisier than
    signal 1, because it cannot see whether the file sits beside a pak.
 
+The GraphQL file index has no entries for many recent uploads. A candidate or dependent it knows
+nothing about is read from the content previews of its main files instead.
+
 A file extension counts as handled when it is in the game's PAKMOD_EXTRA_EXTS or the pak
 family, or when the game's index.js quotes it and template-ue4-5 does not (a game-specific
 installer). A dependent one of the game's own installers would take is left out: a .uplugin
@@ -110,7 +113,8 @@ from typing import NamedTuple
 
 from vortex_utils import (
     DEPRECATED_GAMES, LISTS_DIR, NEVER_UPLOAD_GAMES, REPO_ROOT, get_api_key, iter_game_folders,
-    nexus_game_id_for_domain, nexus_graphql, read_id_list, read_index_js,
+    nexus_archive_paths, nexus_game_id_for_domain, nexus_get_mod_files, nexus_graphql, read_id_list,
+    read_index_js,
 )
 
 REVIEWED_LIST = os.path.join(LISTS_DIR, "framework-audit-reviewed.txt")
@@ -688,7 +692,24 @@ def collect_candidates(page, game_num, min_requirers):
     return ranked, externals
 
 
-def fetch_candidate_evidence(candidate, game_num, api_key):
+def fetch_preview_nodes(domain, mod_id, game_num, api_key):
+    """The same file nodes as _files_field, read from the content previews of a mod's main files.
+    For mods the GraphQL file index has no entries for, which is common for recent uploads.
+    Empty when the mod is hidden or has no preview either."""
+    nodes = []
+    try:
+        for entry in nexus_get_mod_files(domain, mod_id, api_key):
+            if entry.get("category_name") != "MAIN":
+                continue
+            paths, _ = nexus_archive_paths(entry, game_num, api_key)
+            nodes += [{"fileId": entry["file_id"], "filePath": path,
+                       "fileExtension": os.path.splitext(path)[1]} for path in paths or []]
+    except (RuntimeError, OSError) as exc:
+        print(f"  no file list for {domain} mod {mod_id}: {exc}", file=sys.stderr, flush=True)
+    return nodes
+
+
+def fetch_candidate_evidence(candidate, domain, game_num, api_key):
     """Return (own_files, {dependent_mod_id: files}) and fill in requirers if it was unknown."""
     query = (f"query {{ m: mod(gameId: {game_num}, modId: {int(candidate['mod_id'])}) "
              "{ modRequirements { modsRequiringThisMod { totalCount nodes { modId gameId } } } } "
@@ -697,7 +718,8 @@ def fetch_candidate_evidence(candidate, game_num, api_key):
     requiring = ((data.get("m") or {}).get("modRequirements") or {}).get("modsRequiringThisMod") or {}
     if candidate.get("requirers") is None:
         candidate["requirers"] = requiring.get("totalCount") or 0
-    own_files = (data.get("own") or {}).get("nodes") or []
+    own_files = ((data.get("own") or {}).get("nodes")
+                 or fetch_preview_nodes(domain, candidate["mod_id"], game_num, api_key))
 
     dependents = [str(node["modId"]) for node in requiring.get("nodes") or []
                   if str(node.get("gameId")) == str(game_num)][:DEPENDENT_SAMPLE]
@@ -706,7 +728,8 @@ def fetch_candidate_evidence(candidate, game_num, api_key):
     fields = " ".join(_files_field(f"d{i}", game_num, mod_id, DEPENDENT_FILES)
                       for i, mod_id in enumerate(dependents))
     data = _query(f"query {{ {fields} }}", api_key)
-    return own_files, {mod_id: (data.get(f"d{i}") or {}).get("nodes") or []
+    return own_files, {mod_id: (data.get(f"d{i}") or {}).get("nodes")
+                       or fetch_preview_nodes(domain, mod_id, game_num, api_key)
                        for i, mod_id in enumerate(dependents)}
 
 
@@ -770,7 +793,7 @@ def audit_game(game_id, src, profile, reviewed, template, api_key, min_requirers
             result["dropped"].append({**candidate, "why": "index.js already names it (page constant)"})
             continue
         try:
-            own_files, dependent_files = fetch_candidate_evidence(candidate, game_num, api_key)
+            own_files, dependent_files = fetch_candidate_evidence(candidate, domain, game_num, api_key)
         except RuntimeError as exc:  # a requirement can point at a deleted or hidden mod
             result["dropped"].append({**candidate, "why": f"could not read: {exc}"})
             continue

@@ -12,6 +12,7 @@ This extension adds Gears of War: E-Day modding support to Vortex Mod Manager.
 [list]
 [*]UE4SS Script-LogicMod Combo mods with both a "Content" and a "Binaries" folder install to the "FairlightConcept" folder.[/*]
 [*]UE4SS LogicMods (Blueprint) mods with a "LogicMods" folder install to the "FairlightConcept\Content\Paks\LogicMods" folder.[/*]
+[*]E-Day Mod Settings installs to the "FairlightConcept\Content\Paks\~mods" folder, recognised by a "ModSettings.json" file.[/*]
 [*]UE Sortable Pak mods with a ".pak" file install to the "FairlightConcept\Content\Paks\~mods" folder.[/*]
 [*]UE4SS installs to the "FairlightConcept\Binaries\Win64" folder ("WinGDK" instead of "Win64" for the Xbox version), recognised by a "dwmapi.dll" file.[/*]
 [*]UE4SS Script mods with a ".lua" file and a "Scripts" folder install to the "FairlightConcept\Binaries\Win64\ue4ss\Mods" folder ("WinGDK" instead of "Win64" for the Xbox version).[/*]
@@ -30,6 +31,7 @@ This extension adds Gears of War: E-Day modding support to Vortex Mod Manager.
 [*]Config and Save mods only work if the game, the mod staging folder and the config/save folder are all on the same drive (limitation of hardlinks). Vortex shows a notification when they are not.[/*]
 [*]For upscalers, reshades, and other mods that need to be next to the game executable, please use the "Binaries (Engine Injector)" mod type. This is the fallback mod install location if no other installer is triggered.[/*]
 [*]UE4SS LogicMods (Blueprint) mods need a "LogicMods" folder above the .pak file to install to the correct location. A .pak without that folder installs as a regular pak mod. If it holds a "ModActor" asset, Vortex shows a notification with a button to set it as a LogicMods mod.[/*]
+[*]If you use the [url=https://www.nexusmods.com/gearsofwareday/mods/89]E-Day Mod Settings[/url] mod, set up its launcher program by hand as described on its page. When you turn a mod off in the game's settings, the launcher moves that mod's folder, and Vortex reports files changed outside of Vortex at the next deployment. Do not restore them, or the mod is turned on again.[/*]
 [/list]
 [b]📝 Notes for Mod Authors:[/b]
 [spoiler]
@@ -94,6 +96,21 @@ MyBlueprintMod.zip
   Common mistakes:
     - Putting the ".pak" at the top level of the archive with no "LogicMods" folder. Vortex then treats it as an ordinary pak mod, so the blueprint mod does not load. If the pak holds a "ModActor" asset, Vortex offers the player a button to move it to "LogicMods", but only if they accept it.
     - Renaming the folder ("Logic_Mods", "logicmod", "BPMods") - the name must be exactly "LogicMods".
+
+========================================================================
+
+E-Day Mod Settings:
+
+This installer handles the E-Day Mod Settings mod itself, not the mods it controls. Those are regular pak mods.
+
+  Requirements:
+    - Recognised by a file named "ModSettings.json" at any level of the archive.
+    - Everything in that file's folder is installed, subfolders included. Files outside it, such as the launcher program, are not.
+
+  Installs to: "FairlightConcept\Content\Paks\~mods"
+
+  Common mistakes:
+    - Do not name a file in your own mod "ModSettings.json" - the archive will be treated as E-Day Mod Settings.
 
 ========================================================================
 

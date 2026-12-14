@@ -207,7 +207,17 @@ del _deprecated_fh
 
 SEVENZIP = os.environ.get("SEVENZIP_PATH", r"C:\Program Files\7-Zip\7z.exe")
 
-VORTEX_PLUGINS_DIR = os.environ.get("VORTEX_PLUGINS_DIR", r"C:\ProgramData\vortex\plugins")
+def _default_vortex_plugins_dir():
+    """The installed Vortex's plugins folder: %ProgramData% in Multi-User Mode, else %APPDATA%."""
+    # shortcut: goes by which folder exists, so a leftover %ProgramData% folder wins after Multi-User
+    # Mode is turned off. Set VORTEX_PLUGINS_DIR then, or read user.multiUser as read_vortex_db.py does.
+    shared = os.path.join(os.environ.get("ProgramData", ""), "vortex", "plugins")
+    if os.path.isdir(shared):
+        return shared
+    return os.path.join(os.environ.get("APPDATA", ""), "Vortex", "plugins")
+
+
+VORTEX_PLUGINS_DIR = os.environ.get("VORTEX_PLUGINS_DIR") or _default_vortex_plugins_dir()
 # User-extensions folder of a Vortex dev build run from source: the dev app is named
 # "@vortex/main", so its userData is %APPDATA%\@vortex\main, isolated from the
 # installed app's plugins folder.
@@ -4857,7 +4867,7 @@ def find_vortex_plugin_folder(game_id, game_name=None, plugins_dir=None):
     """Return the deployed plugin folder path for game_id in Vortex's plugins dir, or None.
 
     Searches plugins_dir when given (e.g. VORTEX_DEV_PLUGINS_DIR), else
-    VORTEX_PLUGINS_DIR (env var, default: C:\\ProgramData\\vortex\\plugins).
+    VORTEX_PLUGINS_DIR (env var, default: the installed Vortex's plugins folder).
     Match priority:
       1. A folder named for the id, each form checked against the whole listing
          before the next: "<id>" (the folder Vortex installs an extension with an

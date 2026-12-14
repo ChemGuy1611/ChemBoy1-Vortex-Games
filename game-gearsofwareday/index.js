@@ -2,8 +2,8 @@
 Name: Gears of War: E-Day Vortex Extension
 Structure: Unreal Engine 4-5 Game
 Author: ChemBoy1
-Version: 1.1.2
-Date: 2026-11-23
+Version: 1.2.0
+Date: 2026-12-14
 Notes:
 -
 ////////////////////////////////////////////////*/
@@ -226,6 +226,10 @@ const UNREALDATA = {
 };
 const UE5_SORTABLE_ID = `${GAME_ID}-uesortablepak`; //this should not be changed to be maintain consistency with other UE5 games
 const UE5_SORTABLE_NAME = "UE Sortable Pak Mod";
+
+//E-Day Mod Settings (https://www.nexusmods.com/gearsofwareday/mods/89) - its launcher reads these files from the mod's folder in "~mods"
+const MODSETTINGS_ID = `${GAME_ID}-modsettings`; //installer only, installs as the sortable pak mod type
+const MODSETTINGS_FILES = ["modsettings.json"]; //lowercased
 
 //Information for modtypes, installers, tools, and actions
 const BINARIES_ID = `${GAME_ID}-binaries`;
@@ -2797,6 +2801,58 @@ function beatsPakInstaller(files) {
   return false;
 }
 
+//Test for E-Day Mod Settings files
+function testModSettings(files, gameId) {
+  const isMod = files.some((file) => MODSETTINGS_FILES.includes(path.basename(file).toLowerCase()));
+  let supported = gameId === spec.game.id && isMod;
+
+  // Test for a mod installer
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Install E-Day Mod Settings files - keeps the subfolders beside ModSettings.json, which the pak
+//installer would flatten. The launcher program sits in a folder of its own and is left out.
+function installModSettings(files) {
+  const modFile = files.find((file) =>
+    MODSETTINGS_FILES.includes(path.basename(file).toLowerCase()),
+  );
+  const rootPath = path.dirname(modFile);
+  const rootPrefix = rootPath === "." ? "" : rootPath + path.sep;
+
+  // Remove directories and anything that isn't in the rootPath.
+  const filtered = files.filter((file) => !file.endsWith(path.sep) && file.startsWith(rootPrefix));
+  const instructions = filtered.map((file) => {
+    return {
+      type: "copy",
+      source: file,
+      destination: file.substr(rootPrefix.length),
+    };
+  });
+  instructions.push({ type: "setmodtype", value: UE5_SORTABLE_ID });
+  instructions.push({
+    type: "attribute",
+    key: "unrealModFiles",
+    value: filtered
+      .filter((file) => PAKMOD_EXTS.includes(path.extname(file).toLowerCase()))
+      .map((file) => path.basename(file)),
+  });
+  return Promise.resolve({ instructions });
+}
+
 //Test for pak mods
 function testPak(files, gameId) {
   const supportedGame = gameId === spec.game.id;
@@ -3539,6 +3595,7 @@ function applyGame(context, gameSpec) {
   if (ue4ssLoadOrder) {
     context.registerInstaller(LOGICMODS_ID, 27, testLogic, installLogic);
   }
+  context.registerInstaller(MODSETTINGS_ID, 28, testModSettings, installModSettings);
   context.registerInstaller(UE5_SORTABLE_ID, 29, testPak, (files) =>
     installPak(context.api, files),
   ); //Pak installer

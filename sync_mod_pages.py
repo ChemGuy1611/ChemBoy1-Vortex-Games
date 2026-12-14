@@ -29,32 +29,21 @@ Modes (one per run):
                 the [summary] note). Prints them, saves the live text to <backup-dir>/<id>/ and
                 one worklist for the run to <backup-dir>/specials/<timestamp>_specials.md.
                 Status "specials" when special/summary statements remain, else "clean".
-    --mark-reviewed
-                Record a never-pushed page's live text (summary included) in
-                <backup-dir>/reviewed.json, so --push takes it without --force. Refused while
-                special/summary statements are not in the repo file; with --force it marks
-                anyway and records those statements as accepted to drop.
     --backup    Save each live page as <backup-dir>/<id>/<timestamp>_snapshot.json (same record
                 as a push's _before.json: summary, description as BBCode, raw v1 response) and
                 read it back. Pushes nothing. Pages this script already pushed are saved from
                 their last-pushed body (v1 stays stale). Use before a mass push.
 
-Workflow for pages never pushed: --specials, carry what matters into DESCRIPTION.bbcode
-(install-list items need BBCode markup to survive regeneration; summary extras go in the
-[summary] note), regenerate, --specials again until clean, --mark-reviewed, --push --dry-run,
---push.
+A push always replaces the live text. To keep something that was only written on the site,
+run --specials first and carry it into DESCRIPTION.bbcode (install-list items need BBCode
+markup to survive regeneration; summary extras go in the [summary] note).
 
-Safety, in this order, for every --push:
-    1. First-push gate. A page this script has never pushed is only pushed when the live
-       text already equals the repo file, when --mark-reviewed recorded this exact live text
-       and the repo file still carries every statement found then (minus those accepted to
-       drop), or with --force. The live text usually differs (hand-written blocks the
-       generator cannot produce), so the first push of each page is a deliberate act.
-    2. Backup. <backup-dir>/<id>/<timestamp>_before.json (summary, description as BBCode,
+For every --push:
+    1. Backup. <backup-dir>/<id>/<timestamp>_before.json (summary, description as BBCode,
        the raw v1 response) is written and read back before the PATCH; a backup that does
        not read back aborts that page. After a successful PATCH the pushed text is saved as
        <timestamp>_pushed.bbcode.
-    3. State. <backup-dir>/pushed.json records what was pushed per page (hash, summary, body
+    2. State. <backup-dir>/pushed.json records what was pushed per page (hash, summary, body
        file). The v1 read API keeps returning the OLD text after an editMod (measured), so a
        page already in the state is compared against and backed up from its last-pushed body,
        not from v1. A push of an unchanged file is skipped.
@@ -69,28 +58,23 @@ Usage:
     python sync_mod_pages.py GAME_ID [GAME_ID ...]
     python sync_mod_pages.py --all --specials
     python sync_mod_pages.py GAME_ID --specials [--dry-run]
-    python sync_mod_pages.py GAME_ID --mark-reviewed [--force]
     python sync_mod_pages.py --all --backup [--dry-run]
     python sync_mod_pages.py GAME_ID --diff
     python sync_mod_pages.py GAME_ID --pull
     python sync_mod_pages.py GAME_ID --pull --write
     python sync_mod_pages.py GAME_ID --push --dry-run
     python sync_mod_pages.py GAME_ID --push
-    python sync_mod_pages.py GAME_ID --push --force
     python sync_mod_pages.py GAME_ID --backup-dir DIR
 
 Flags:
-    --pull / --push / --specials / --mark-reviewed / --backup
+    --pull / --push / --specials / --backup
                       Mode (mutually exclusive).
     --all             Every game-* page instead of GAME_IDs, minus games-never-upload.txt and
                       games-deprecated.txt (never released, so never pushed).
     --write           With --pull: also overwrite DESCRIPTION.bbcode with the live text.
     --diff            With the default mode or --pull: print the diff (ASCII only, capped).
-    --force           With --push: push a page that has never been pushed even though the
-                      live text differs from the repo file. With --mark-reviewed: mark it
-                      although special statements were not carried over.
     --dry-run         With --push: do everything except write backups and send the PATCH.
-                      With --pull / --specials / --mark-reviewed / --backup: save nothing.
+                      With --pull / --specials / --backup: save nothing.
     --backup-dir DIR  Default: <repo>/page-backups/ (gitignored).
 
 Environment variables:
@@ -121,7 +105,6 @@ from vortex_utils import (
 DESCRIPTION_FILE = "DESCRIPTION.bbcode"
 DEFAULT_BACKUP_DIR = os.path.join(REPO_ROOT, "page-backups")
 STATE_FILE = "pushed.json"
-REVIEWED_FILE = "reviewed.json"
 SPECIALS_DIR = "specials"
 SUMMARY_MAX = 350
 DIFF_PRINT_CAP = 80
@@ -369,8 +352,8 @@ def find_specials(live_text, repo_text, live_summary="", repo_summary=""):
     return found
 
 
-# Kinds that block --mark-reviewed: real content a push would drop.
-_BLOCKING_KINDS = ("special", "summary")
+# Kinds that keep a page from being "clean": real content a push would drop.
+_CONTENT_KINDS =("special", "summary")
 
 
 def _now_iso():
@@ -537,34 +520,6 @@ def _pull_page(game_id, api_key, state, backup_dir, write, dry_run, show_diff):
     return _result(game_id, "pulled", msg)
 
 
-def _live_fingerprint(live):
-    """Hash of the live page as read, summary included: a review is only valid for this text."""
-    return _sha256(_norm(live["description"]) + "\n\x00\n" + (live["summary"] or ""))
-
-
-def _review_gate(page, reviewed):
-    """None when a never-pushed page may be pushed without --force, else the reason it may not.
-
-    It may when --mark-reviewed recorded this exact live text, and the repo file still carries
-    every blocking statement found on it except those the review accepted dropping."""
-    entry = reviewed.get(page["uid"])
-    if not entry:
-        return "not reviewed"
-    if entry.get("live_sha256") != _live_fingerprint(page["live"]):
-        return "the live page changed since it was reviewed"
-    repo = page["repo_text"] or ""
-    try:
-        summary = build_summary(repo)
-    except ValueError:
-        summary = ""
-    accepted = set(entry.get("accepted", []))
-    missing = [s for s in find_specials(page["live"]["description"], repo, page["live"]["summary"], summary)
-               if s["kind"] in _BLOCKING_KINDS and _plain(s["text"]) not in accepted]
-    if missing:
-        return f"{len(missing)} special statement(s) found at review are no longer in the repo file"
-    return None
-
-
 def _write_backup(game_id, page, out_dir, stamp, suffix, note):
     """Write <out_dir>/<stamp>_<suffix>.json (summary, BBCode description, raw v1 response) and
     read it back; returns the path, raises when the read-back differs."""
@@ -607,7 +562,7 @@ def _backup_page(game_id, api_key, state, backup_dir, dry_run):
     return _result(game_id, "backed-up", msg)
 
 
-def _push_page(game_id, api_key, state, backup_dir, force, dry_run, reviewed=None):
+def _push_page(game_id, api_key, state, backup_dir, dry_run):
     page, early = _load_page(game_id, api_key, state, backup_dir)
     if early:
         return early
@@ -624,17 +579,6 @@ def _push_page(game_id, api_key, state, backup_dir, force, dry_run, reviewed=Non
     same_summary = live["summary"] == summary
     if same_desc and same_summary:
         return _result(game_id, "unchanged", f"already up to date ({_live_label(live)}), nothing to push")
-    if live["source"] == "v1" and not force:
-        why = _review_gate(page, reviewed or {})
-        if why:
-            lines = _diff(live["description"], body)
-            added, removed = _diff_counts(lines)
-            return _result(
-                game_id, "gated",
-                f"SKIPPED - never pushed by this script and the live page differs (+{added}/-{removed} lines"
-                f"{'' if same_summary else ', summary differs'}); {why}. Check it with: python sync_mod_pages.py "
-                f"{game_id} --specials, carry what matters into {DESCRIPTION_FILE}, then --mark-reviewed",
-            )
 
     if dry_run:
         log_dry(f"[{game_id}] would push {len(body)} chars to {page['domain']}/mods/{page['mod_id']} "
@@ -710,46 +654,19 @@ def _specials_page(game_id, api_key, state, backup_dir, dry_run, worklist):
         out_dir = os.path.join(backup_dir, game_id)
         os.makedirs(out_dir, exist_ok=True)
         write_text_atomic(os.path.join(out_dir, f"{_stamp(out_dir)}_live.bbcode"), _norm(live["description"]) + "\n")
-    blocking = sum(n for k, n in counts.items() if k in _BLOCKING_KINDS)
-    return _result(game_id, "specials" if blocking else "clean", msg, specials=found)
-
-
-def _review_page(game_id, api_key, state, backup_dir, force, dry_run, reviewed):
-    page, early = _load_page(game_id, api_key, state, backup_dir)
-    if early:
-        return early
-    live = page["live"]
-    if live["source"] != "v1":
-        return _result(game_id, "unchanged", "already pushed by this script; pushes need no review")
-    found = [s for s in _page_specials(page) if s["kind"] in _BLOCKING_KINDS]
-    if found and not force:
-        for s in found:
-            print(f"      [{s['kind']}] {_ascii(s['text'][:160])}")
-        return _result(game_id, "not-reviewed",
-                       f"NOT marked - {len(found)} special statement(s) are not in {DESCRIPTION_FILE} yet. "
-                       f"Carry them over, or mark anyway with --force to drop them on push")
-    if dry_run:
-        log_dry(f"[{game_id}] would mark reviewed ({len(found)} statement(s) accepted as dropped)")
-        return _result(game_id, "reviewed", "dry run")
-    reviewed[page["uid"]] = {
-        "id": game_id, "time": _now_iso(), "live_sha256": _live_fingerprint(live),
-        "accepted": sorted({_plain(s["text"]) for s in found}),
-    }
-    write_json_atomic(os.path.join(backup_dir, REVIEWED_FILE), reviewed, sort_keys=True)
-    msg = "marked reviewed" + (f"; {len(found)} statement(s) accepted as dropped" if found else "")
-    log_info(game_id, msg)
-    return _result(game_id, "reviewed", msg)
+    content = any(k in _CONTENT_KINDS for k in counts)
+    return _result(game_id, "specials" if content else "clean", msg, specials=found)
 
 
 # == Runner ====================================================================
 
-def run_pages(game_ids, *, mode="report", backup_dir=DEFAULT_BACKUP_DIR, force=False, dry_run=False,
+def run_pages(game_ids, *, mode="report", backup_dir=DEFAULT_BACKUP_DIR, dry_run=False,
               write=False, show_diff=False):
-    """Process each id in mode ("report" | "pull" | "push" | "specials" | "review" | "backup");
+    """Process each id in mode ("report" | "pull" | "push" | "specials" | "backup");
     returns one result dict per id.
 
     A result is {id, status, msg}; status is one of same, differs, no-file, pulled, pushed,
-    would-push, unchanged, gated, specials, clean, reviewed, not-reviewed, backed-up, no-url, error.
+    would-push, unchanged, specials, clean, backed-up, no-url, error.
     Errors are returned, never raised. "specials" results also carry the statements found."""
     api_key = get_api_key("NEXUS_API_KEY")
     if not api_key:
@@ -757,19 +674,16 @@ def run_pages(game_ids, *, mode="report", backup_dir=DEFAULT_BACKUP_DIR, force=F
             log_error(gid, "NEXUS_API_KEY is not set (env var or HKCU registry)")
         return [_result(gid, "error", "NEXUS_API_KEY is not set") for gid in game_ids]
     state = read_json(os.path.join(backup_dir, STATE_FILE), default={})
-    reviewed = read_json(os.path.join(backup_dir, REVIEWED_FILE), default={})
     worklist = []
     results = []
     for gid in game_ids:
         try:
             if mode == "push":
-                r = _push_page(gid, api_key, state, backup_dir, force, dry_run, reviewed)
+                r = _push_page(gid, api_key, state, backup_dir, dry_run)
             elif mode == "pull":
                 r = _pull_page(gid, api_key, state, backup_dir, write, dry_run, show_diff)
             elif mode == "specials":
                 r = _specials_page(gid, api_key, state, backup_dir, dry_run, worklist)
-            elif mode == "review":
-                r = _review_page(gid, api_key, state, backup_dir, force, dry_run, reviewed)
             elif mode == "backup":
                 r = _backup_page(gid, api_key, state, backup_dir, dry_run)
             else:
@@ -778,7 +692,7 @@ def run_pages(game_ids, *, mode="report", backup_dir=DEFAULT_BACKUP_DIR, force=F
             r = _result(gid, "error", f"unexpected error: {e}")
         if r["status"] == "error":
             log_error(gid, r["msg"])
-        elif r["status"] in ("gated", "no-url", "no-file", "not-reviewed"):
+        elif r["status"] in ("no-url", "no-file"):
             log_warn(gid, r["msg"])
         elif r["status"] == "unchanged":
             log_info(gid, r["msg"])
@@ -807,9 +721,9 @@ def all_page_ids():
     return ids
 
 
-def push_pages(game_ids, *, force=False, dry_run=False, backup_dir=DEFAULT_BACKUP_DIR):
-    """Push DESCRIPTION.bbcode to each id's Nexus page (see the module docstring for the guards)."""
-    return run_pages(game_ids, mode="push", backup_dir=backup_dir, force=force, dry_run=dry_run)
+def push_pages(game_ids, *, dry_run=False, backup_dir=DEFAULT_BACKUP_DIR):
+    """Push DESCRIPTION.bbcode to each id's Nexus page, replacing the live text."""
+    return run_pages(game_ids, mode="push", backup_dir=backup_dir, dry_run=dry_run)
 
 
 def _print_summary(results):
@@ -828,34 +742,27 @@ def main():
     mode.add_argument("--push", action="store_true", help="Replace the live summary + description with the repo file.")
     mode.add_argument("--specials", action="store_true",
                       help="List live page statements the repo file lacks (a push would drop them); writes a worklist.")
-    mode.add_argument("--mark-reviewed", action="store_true",
-                      help="Record a never-pushed page as reviewed so --push takes it without --force.")
     mode.add_argument("--backup", action="store_true",
                       help="Save each live page (summary, description, raw v1) as <id>/<timestamp>_snapshot.json.")
     p.add_argument("--all", action="store_true",
                    help="Every game-* page except games-never-upload.txt / games-deprecated.txt.")
     p.add_argument("--write", action="store_true", help="With --pull: overwrite DESCRIPTION.bbcode with the live text.")
     p.add_argument("--diff", action="store_true", help="Print the live -> repo diff (ASCII only, capped).")
-    p.add_argument("--force", action="store_true",
-                   help="With --push: push a never-pushed page even though the live text differs. "
-                        "With --mark-reviewed: mark it although special statements are not carried over.")
     p.add_argument("--backup-dir", default=DEFAULT_BACKUP_DIR, metavar="DIR",
-                   help="Backups, pushed.json, reviewed.json and specials/ location (default: <repo>/page-backups/).")
+                   help="Backups, pushed.json and specials/ location (default: <repo>/page-backups/).")
     args = p.parse_args()
     if args.write and not args.pull:
         p.error("--write only applies with --pull")
-    if args.force and not (args.push or args.mark_reviewed):
-        p.error("--force only applies with --push or --mark-reviewed")
     if args.all and args.game_ids:
         p.error("give GAME_IDs or --all, not both")
     if not args.all and not args.game_ids:
         p.error("give one or more GAME_IDs, or --all")
 
     mode_name = ("push" if args.push else "pull" if args.pull else "specials" if args.specials
-                 else "review" if args.mark_reviewed else "backup" if args.backup else "report")
+                 else "backup" if args.backup else "report")
     ids = all_page_ids() if args.all else args.game_ids
     results = run_pages(ids, mode=mode_name, backup_dir=os.path.abspath(args.backup_dir),
-                        force=args.force, dry_run=args.dry_run, write=args.write, show_diff=args.diff)
+                        dry_run=args.dry_run, write=args.write, show_diff=args.diff)
     _print_summary(results)
     return 1 if any(r["status"] == "error" for r in results) else 0
 

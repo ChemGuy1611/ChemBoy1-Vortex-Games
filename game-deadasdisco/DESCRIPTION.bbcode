@@ -17,6 +17,7 @@ This extension adds Dead As Disco modding support to Vortex Mod Manager.
 [*]UE4SS installs to the "Pagoda\Binaries\Win64" folder, recognised by a "dwmapi.dll" file.[/*]
 [*]UE4SS Script mods with a ".lua" file and a "Scripts" folder install to the "Pagoda\Binaries\Win64\ue4ss\Mods" folder.[/*]
 [*]UE4SS DLL mods with a ".dll" file and a "dlls" folder install to the "Pagoda\Binaries\Win64\ue4ss\Mods" folder.[/*]
+[*]FMOD Sound Banks mods with a ".bank" file install to the "Pagoda\Content\FMOD\Banks\Desktop" folder.[/*]
 [*]Root Folder mods with a top-level folder such as "Pagoda", "Engine" or "Content" install to the game folder.[/*]
 [*]Config (Local AppData) mods with a config file such as "engine.ini" or "game.ini" install to the game's config folder.[/*]
 [*]Saves (Local AppData) mods with a ".sav" file install to the game's save folder.[/*]
@@ -180,6 +181,14 @@ MyDllMod.zip
 
   Common mistakes:
     - A bare ".dll" with no "dlls" folder is not recognised as a UE4SS DLL mod and will reach the fallback installer.
+
+========================================================================
+
+FMOD Sound Banks:
+
+Recognised when the archive contains a ".bank" file.
+
+  Installs to: "Pagoda\Content\FMOD\Banks\Desktop"
 
 ========================================================================
 

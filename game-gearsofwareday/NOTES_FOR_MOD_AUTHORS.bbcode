@@ -63,6 +63,21 @@ MyBlueprintMod.zip
 
 ========================================================================
 
+E-Day Mod Settings:
+
+This installer handles the E-Day Mod Settings mod itself, not the mods it controls. Those are regular pak mods.
+
+  Requirements:
+    - Recognised by a file named "ModSettings.json" at any level of the archive.
+    - Everything in that file's folder is installed, subfolders included. Files outside it, such as the launcher program, are not.
+
+  Installs to: "FairlightConcept\Content\Paks\~mods"
+
+  Common mistakes:
+    - Do not name a file in your own mod "ModSettings.json" - the archive will be treated as E-Day Mod Settings.
+
+========================================================================
+
 Pak Mods:
 
 Standard content mods: one or more ".pak" files. Vortex copies just the pak files themselves, flattened, so the folder structure around them does not matter.

@@ -2,8 +2,8 @@
 Name: RuneScape: Dragonwilds Vortex Extension
 Structure: UE5 (Xbox-Integrated)
 Author: ChemBoy1
-Version: 1.3.2
-Date: 2026-11-23
+Version: 1.3.3
+Date: 2026-12-14
 Notes:
 -
 ////////////////////////////////////////////////*/
@@ -114,8 +114,11 @@ const PAKMOD_EXTRA_EXTS = []; //extra extensions to include with paks (usually f
 const ue4ssLoadOrder = true; //master toggle for UE4SS support: UE4SS/Scripts/DLL/LogicMods mod types and installers, UE4SS buttons, load order page, and mods.txt writing
 const logicModsLoadOrder = true; //enable load order page and load_order.txt writing for LogicMods/Blueprint pak mods
 const collectionsLoadOrder = true; //include UE4SS and LogicMods load orders in collections (ANDed with the toggles above)
-const UE4SS_PAGE_NO = 4; //set these if there is a customized UE4SS Nexus page
-const UE4SS_FILE_NO = 2142; //MAIN file "UE4SS 5.6 Xbox" - byte-identical to the "UE4SS Steam" MAIN file aside from one extra signature lua file, so this single id covers both platforms (extension already resolves the Win64/WinGDK path split)
+const UE4SS_PAGE_NO = 935; //set these if there is a customized UE4SS Nexus page
+const UE4SS_FILE_NO = 4077; //MAIN file "UE4SS V4.0.0 STEAM", for every store except Xbox
+const UE4SS_FILE_NO_XBOX = 4078; //MAIN file "UE4SS V4.0.0 GAMEPASS" - carries the extra signature file the Game Pass version needs
+const UE4SS_FILE_STRING = "steam"; //in the file name of the build to download (lowercased)
+const UE4SS_FILE_STRING_XBOX = "gamepass";
 const UE4SS_DOMAIN = GAME_ID; //either GAME_ID or 'site'
 const UE4SS_FOLDER = "ue4ss"; //this should probably never change
 const UE4SS_MOD_PATH = path.join(UE4SS_FOLDER, "Mods"); //this should probably never change (unless UE4SS team changes it again lol)
@@ -2159,7 +2162,9 @@ async function downloadUe4ssNexus(api, gameSpec, check = true) {
     const MOD_TYPE = UE4SS_ID;
     const NOTIF_ID = `${MOD_TYPE}-installing`;
     const PAGE_ID = UE4SS_PAGE_NO;
-    const FILE_ID = UE4SS_FILE_NO; //If using a specific file id because "input" below gives an error
+    const isXbox = GAME_VERSION === "xbox";
+    const FILE_ID = isXbox ? UE4SS_FILE_NO_XBOX : UE4SS_FILE_NO; //If using a specific file id because "input" below gives an error
+    const FILE_STRING = isXbox ? UE4SS_FILE_STRING_XBOX : UE4SS_FILE_STRING;
     const GAME_DOMAIN = UE4SS_DOMAIN;
     api.sendNotification({
       //notification indicating install process
@@ -2182,7 +2187,7 @@ async function downloadUe4ssNexus(api, gameSpec, check = true) {
         const fileTime = (input) => Number.parseInt(input.uploaded_time, 10);
         const file = modFiles
           .filter(
-            (file) => file.category_id === 1 && file.file_name.toLowerCase().includes("steam"),
+            (file) => file.category_id === 1 && file.file_name.toLowerCase().includes(FILE_STRING),
           )
           .sort((lhs, rhs) => fileTime(lhs) - fileTime(rhs))
           .reverse()[0];

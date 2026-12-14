@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.2.0] - 2026-12-14
+
+- Added: Support for the E-Day Mod Settings mod. All the files its launcher needs are now installed. If you already have it installed, reinstall it.
+
 ## [1.1.2] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

@@ -1011,6 +1011,26 @@ const PROSE = [
     },
   },
   {
+    fn: "testModSettings",
+    engine: "ue4-5",
+    build: (v) => ({
+      title: "E-Day Mod Settings",
+      toolName: "E-Day Mod Settings",
+      quick: "a `ModSettings.json` file",
+      installsTo: v.PAKMOD_PATH || null,
+      lead:
+        "This installer handles the E-Day Mod Settings mod itself, not the mods it controls. " +
+        "Those are regular pak mods.",
+      rules: [
+        "Recognised by a file named `ModSettings.json` at any level of the archive.",
+        "Everything in that file's folder is installed, subfolders included. Files outside it, such as the launcher program, are not.",
+      ],
+      pitfalls: [
+        "Do not name a file in your own mod `ModSettings.json` - the archive will be treated as E-Day Mod Settings.",
+      ],
+    }),
+  },
+  {
     fn: "testSigBypass",
     engine: "ue4-5",
     build: (v) => {
