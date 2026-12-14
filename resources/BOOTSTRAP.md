@@ -54,7 +54,6 @@ Reference clones — read for API shapes and runtime behaviour, not modified loc
 | `game-description-language` | `Nexus-Mods/game-description-language` | GDL game-definition tooling                                                 |
 | `vortex-parse-ini`          | `Nexus-Mods/vortex-parse-ini`          | INI parser available to extensions                                          |
 | `node-exe-version`          | `Nexus-Mods/node-exe-version`          | Reads the version resource of a Windows executable (game version detection) |
-| `NexusMods.App`             | `Nexus-Mods/NexusMods.App`             | Next-generation Nexus Mods app; context only, unrelated to these extensions |
 
 ### Extension references
 
