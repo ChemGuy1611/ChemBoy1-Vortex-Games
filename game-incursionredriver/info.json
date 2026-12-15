@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/@nexusmods/vortex-api/schemas/info.schema.json",
+  "id": "incursionredriver",
+  "gameId": 6337,
+  "modId": 2754,
+  "name": "Game: Incursion Red River",
+  "author": "ChemBoy1",
+  "version": "1.0.0",
+  "description": "Vortex support for Incursion Red River",
+  "contributes": {
+    "games": {
+      "incursionredriver": {
+        "nexusGameId": 6337,
+        "name": "Incursion Red River"
+      }
+    }
+  }
+}

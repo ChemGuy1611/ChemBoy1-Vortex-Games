@@ -16,7 +16,8 @@ for anything the spec does not answer.
 Test folders are created under the VORTEX_TEST_ROOT directory.
 
 Environment variables:
-    VORTEX_TEST_ROOT  (optional, default: D:\\Game_Tools_D\\!TestGameFolders_D)
+    VORTEX_TEST_ROOT  (required) Root folder for the test game folders. Read from
+                      the process environment, then the HKCU/HKLM registry.
 
 Usage:
     python setup_test_folder.py GAME_ID [GAME_ID ...]
@@ -40,8 +41,10 @@ import re
 import sys
 from datetime import datetime
 
-from vortex_utils import REPO_ROOT, safe_windows_dirname, log_error, log_info, build_js_symbol_table, read_index_js, safe_rmtree, touch_empty, print_run_summary, is_real_value
-TEST_ROOT = os.environ.get("VORTEX_TEST_ROOT", r"D:\Game_Tools_D\!TestGameFolders_D")
+from vortex_utils import REPO_ROOT, get_api_key, safe_windows_dirname, log_error, log_info, build_js_symbol_table, read_index_js, safe_rmtree, touch_empty, print_run_summary, is_real_value
+# Registry fallback: a process started before the variable was set (or by a
+# launcher that never reloaded the user environment) does not inherit it.
+TEST_ROOT = get_api_key("VORTEX_TEST_ROOT")
 
 # Executable constants, in the order they are tried when the game spec does not
 # name a resolvable executable. Extensions that pick their exe at runtime (a
@@ -430,6 +433,11 @@ def main():
 
     if not args.list and not args.game:
         parser.error("Provide at least one GAME_ID (or use --list).")
+
+    if not TEST_ROOT:
+        print("ERROR: VORTEX_TEST_ROOT is not set. Set it (user environment variable) "
+              "to the folder that holds the test game folders.")
+        sys.exit(1)
 
     if not os.path.isdir(TEST_ROOT) and (args.list or not args.dry_run or args.clean):
         print(f"ERROR: Test root directory not found: {TEST_ROOT}")

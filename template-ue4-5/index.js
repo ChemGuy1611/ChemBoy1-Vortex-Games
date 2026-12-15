@@ -3529,7 +3529,10 @@ function applyGame(context, gameSpec) {
     () => {
       GAME_PATH = getDiscoveryPath(context.api);
       try {
-        window.api.shell.openFile(path.join(GAME_PATH, PAK_ALT_PATH));
+        //always the Paks root, whether pak mods deploy to Paks\~mods or to Paks itself
+        const PAKS_ROOT =
+          path.basename(PAK_PATH).toLowerCase() === "~mods" ? path.dirname(PAK_PATH) : PAK_PATH;
+        window.api.shell.openFile(path.join(GAME_PATH, PAKS_ROOT));
       } catch (err) {
         context.api.showErrorNotification("Failed to open the file or folder", err, {
           allowReport: false,

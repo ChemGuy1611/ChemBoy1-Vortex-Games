@@ -2567,7 +2567,7 @@ No additional packages required (Python stdlib only).
 
 | Variable           | Required | Description                                                                             |
 | ------------------ | -------- | --------------------------------------------------------------------------------------- |
-| `VORTEX_TEST_ROOT` | Optional | Root directory for test game folders. Defaults to `D:\Game_Tools_D\!TestGameFolders_D`. |
+| `VORTEX_TEST_ROOT` | Required | Root directory for test game folders. Read from the environment, with HKCU/HKLM registry fallback. Unset → the script exits with an error. |
 
 ### setup_test_folder.py — Usage
 

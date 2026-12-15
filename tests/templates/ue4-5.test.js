@@ -3020,6 +3020,13 @@ describe("template-ue4-5: toolbar buttons", () => {
     }
   });
 
+  it("Open Paks Folder opens the Paks root also when pak mods deploy there instead of ~mods", async () => {
+    const { ext, gameDir } = await ready({ transform: noPakLoadOrder });
+    const opened = stubShell();
+    await button(ext, "Open Paks Folder").action();
+    assert.deepEqual(opened, [sep(gameDir, "XXX", "Content", "Paks")]);
+  });
+
   it("Open LogicMods Folder opens the LogicMods subfolder of the Paks folder, like the LogicMods page", async () => {
     const { ext, gameDir } = await ready();
     const opened = stubShell();

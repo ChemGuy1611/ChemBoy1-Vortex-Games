@@ -1,5 +1,9 @@
 # template-ue4-5 Changelog
 
+## [2026-12-15]
+
+- Fixed: the "Open Paks Folder" toolbar button always opens the `Paks` folder, cutting a trailing `~mods` from `PAK_PATH`. It opened the alternate pak folder before, which with `PAKMOD_LOADORDER` off was an empty `~mods` folder.
+
 ## [2026-11-23]
 
 - Changed: `PARAMETERS` is an empty list when `PARAMETERS_STRING` is empty, so a blank argument is never passed, and the game object always sets `parameters: PARAMETERS`. Setting `PARAMETERS_STRING` is now the only step needed to add launch arguments.
