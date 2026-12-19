@@ -25,7 +25,10 @@ loader archives.
 | `MelonLoader.Linux.x64.zip`, `MelonLoader.macOS.x64.zip`                                      | the non-Windows builds                                                                                                                          |
 | `MelonLoader.Installer.exe`, `MelonLoader.Installer.Linux`, `MelonLoader.Installer.MacOS.dmg` | a GUI installer that enumerates installed Unity games (Steam, Epic, GOG on Windows; Steam on Linux) and installs, updates or removes the loader |
 
-Newest release at the time of writing: `v0.7.3` (2026-05-14). Tags are plain semver with a leading
+From `v0.7.4` there are also Arm64 builds: `MelonLoader.arm64.zip`, `MelonLoader.Linux.arm64.zip`
+and `MelonLoader.MacOS.arm64.zip`.
+
+Newest release at the time of writing: `v0.7.4` (2026-12-19). Tags are plain semver with a leading
 `v`, and the version appears **only in the tag** — asset filenames are stable across releases
 (`MelonLoader.x64.zip` is the same name every time). Anything resolving the newest build has to read
 the tag, not parse the filename.
@@ -35,12 +38,19 @@ through `nightly.link`. Their artifact filenames are stable too (for example
 `MelonLoader.Windows.x64.CI.Release.zip`), so nightly builds have to be ordered by workflow run
 rather than by any version string. Upstream advises against using them.
 
+CI builds made before `v0.7.4` carry versions like `0.8.0-ci.2576`: the project later numbered the
+next stable release `0.7.4` instead. Semver ranks those CI builds above `0.7.4` even though they are
+older, so any update check that compares versions has to treat a `-ci.` build as outdated rather
+than trust the comparison.
+
 ---
 
 ## How MelonLoader Gets Into the Process
 
 MelonLoader uses a **proxy DLL** dropped next to the game executable. The default name is
-`version.dll`; Windows resolves it from the executable's directory before the system directory, so
+`winhttp.dll` from `v0.7.4` on, and `version.dll` in `v0.7.3` and older. Tooling that recognises a
+MelonLoader archive by its proxy has to accept both, because older and custom builds are still in
+circulation. Windows resolves the proxy from the executable's directory before the system directory, so
 the game loads MelonLoader's copy, which forwards the real exports onward and bootstraps the loader
 before the game's own code runs.
 
@@ -54,7 +64,7 @@ d3d8.dll      d3d9.dll     d3d10.dll   d3d11.dll   d3d12.dll    ddraw.dll   msac
 
 Older releases also shipped a separate `dobby.dll` next to the proxy, and the bundled README still
 says to extract it. As of 0.7.x that file no longer exists: the Dobby and plthook hooking libraries
-are statically linked into the bootstrap, so `version.dll` plus the `MelonLoader` folder is the
+are statically linked into the bootstrap, so the proxy plus the `MelonLoader` folder is the
 complete install.
 
 Linux and macOS use the same archive but need `WINEDLLOVERRIDES` (Wine/Proton) or the native
@@ -64,12 +74,13 @@ equivalent set in the launch environment.
 
 ## Folder Layout
 
-`MelonLoader.x64.zip` unpacks to exactly two things at the game root: `version.dll` and a
-`MelonLoader/` folder. Every other folder below is created at first run.
+`MelonLoader.x64.zip` unpacks to exactly two things at the game root: the proxy (`winhttp.dll`, or
+`version.dll` before `v0.7.4`) and a `MelonLoader/` folder. Every other folder below is created at
+first run.
 
 ```text
 <game root>/
-  version.dll                 the proxy
+  winhttp.dll                 the proxy (version.dll before v0.7.4)
   MelonLoader/
     net35/                    loader build for Unity's legacy Mono runtime
     net472/                   loader build for Unity's Mono BleedingEdge runtime
@@ -336,8 +347,9 @@ Logs are written to `MelonLoader/Logs/`, capped at ten files by default (`--melo
 - **The installed-loader marker is `MelonLoader/net6/MelonLoader.dll` for IL2CPP** and
   `MelonLoader/net35/MelonLoader.dll` for Mono — the folder alone is not enough, since a partial or
   failed extraction leaves the folder in place.
-- **`version.dll` is not proof of MelonLoader**; it is a generic proxy name and MelonLoader itself
-  can be renamed to twelve others. Check for the `MelonLoader` folder as well.
+- **Neither `winhttp.dll` nor `version.dll` is proof of MelonLoader**; both are generic proxy names
+  (BepInEx also uses `winhttp.dll`) and MelonLoader itself can be renamed to twelve others. Check
+  for the `MelonLoader` folder as well.
 - **Do not treat the asset filename as a version.** `MelonLoader.x64.zip` never changes; the release
   tag carries the version.
 - The deployable folders are `Mods`, `Plugins`, `UserLibs` and `UserData`. Everything under

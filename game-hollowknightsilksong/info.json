@@ -5,7 +5,7 @@
   "modId": 1420,
   "name": "Game: Hollow Knight: Silksong",
   "author": "ChemBoy1",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Vortex support for Hollow Knight: Silksong",
   "contributes": {
     "games": {

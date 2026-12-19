@@ -5,7 +5,7 @@
   "modId": 2584,
   "name": "Game: Warhammer Survivors",
   "author": "ChemBoy1",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Vortex support for Warhammer Survivors",
   "contributes": {
     "games": {

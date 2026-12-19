@@ -600,6 +600,11 @@ describe("template-unitymelonloaderbepinex-hybrid: installer routing", () => {
       tree("version.dll", "MelonLoader/net6/MelonLoader.dll"),
       [MELON, "XXX-plugin", "XXX-fallback"],
     ],
+    [
+      "the MelonLoader 0.7.4+ loader, whose proxy is winhttp.dll",
+      tree("winhttp.dll", "MelonLoader/net6/MelonLoader.dll"),
+      [MELON, "XXX-plugin", "XXX-fallback"],
+    ],
     ["a root folder mod", tree("XXX_Data/data.txt"), ["XXX-root", "XXX-fallback"]],
     [
       "a root folder mod with an assets file inside",
@@ -970,6 +975,24 @@ describe("template-unitymelonloaderbepinex-hybrid: install output", () => {
       ),
       [
         copy("version.dll", "version.dll"),
+        copy(
+          sep("MelonLoader", "net6", "MelonLoader.dll"),
+          sep("MelonLoader", "net6", "MelonLoader.dll"),
+        ),
+        modType("XXX-melonloader"),
+      ],
+    );
+  });
+
+  it("installs MelonLoader 0.7.4+ with its winhttp.dll proxy at the game folder root", async () => {
+    assert.deepEqual(
+      await installWith(
+        ext,
+        "XXX-melonloader",
+        tree("winhttp.dll", "MelonLoader/net6/MelonLoader.dll"),
+      ),
+      [
+        copy("winhttp.dll", "winhttp.dll"),
         copy(
           sep("MelonLoader", "net6", "MelonLoader.dll"),
           sep("MelonLoader", "net6", "MelonLoader.dll"),

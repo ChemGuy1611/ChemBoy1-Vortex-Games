@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.8] - 2026-12-19
+
+- Changed: MelonLoader is now downloaded from its official GitHub release instead of the MENACE Nexus Mods page, and Vortex notifies you when a newer MelonLoader release is available. If you installed MelonLoader from the Nexus Mods page, you are offered the update to the official release.
+
 ## [1.0.7] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

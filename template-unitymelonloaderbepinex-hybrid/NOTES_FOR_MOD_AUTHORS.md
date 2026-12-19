@@ -9,14 +9,14 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | Mod Type | Archive must contain | Installs to |
 | --- | --- | --- |
 | BepInEx (mod loader) | a `BepInEx.Core.dll` file | the game folder |
-| MelonLoader (mod loader) | a `version.dll` file | the game folder |
+| MelonLoader (mod loader) | a `winhttp.dll` or `version.dll` file | the game folder |
 | Root / Game Folder Mods | a `XXX_Data` folder | the game folder |
 | BepInEx Configuration Manager | a `configurationmanager.dll` file | `BepInEx` |
 | MelonLoader Preferences Manager | a `melonprefmanager.il2cpp.dll` file | `Mods` |
 | Assembly Replacement Mods | a `GameAssembly.dll` file | the game folder |
 | BepInEx Plugin Mods | a `.dll` file built for BepInEx | `BepInEx\plugins\<ModName>` |
 | MelonLoader Mods | a `.dll` file built for MelonLoader | `Mods\<ModName>` |
-| Asset Replacement Mods | a `.assets` file | `XXX_Data` |
+| Asset Replacement Mods | a `.assets`, `.resource` or `.ress` file | `XXX_Data` |
 | Fallback Installer | anything not matched above | the game folder |
 
 Paths are relative to the game's install folder.
@@ -42,8 +42,8 @@ This installer handles MelonLoader, not mods for it. It exists so users can inst
 
 **Requirements:**
 
-- Recognised by a file named `version.dll` in the archive.
-- Requires BOTH a folder named `MelonLoader` and the loader file `version.dll`.
+- Recognised by a file named `winhttp.dll` or `version.dll` in the archive.
+- Requires BOTH a folder named `MelonLoader` and the loader file `winhttp.dll` or `version.dll`.
 
 Installs to: the game folder
 

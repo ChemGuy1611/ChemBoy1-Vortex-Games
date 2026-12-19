@@ -11,7 +11,7 @@ This extension adds CloverPit modding support to Vortex Mod Manager.
 [b]🛠️ Mod Installation Notes:[/b]
 [list]
 [*]BepInEx Injector installs to the game folder, recognised by a "BepInEx.dll" file.[/*]
-[*]MelonLoader installs to the game folder, recognised by a "version.dll" file.[/*]
+[*]MelonLoader installs to the game folder, recognised by a "winhttp.dll" or "version.dll" file.[/*]
 [*]Root Folder mods with a "CloverPit_Data" folder install to the game folder.[/*]
 [*]BepInEx Configuration Manager installs to the "BepInEx" folder, recognised by a "configurationmanager.dll" file.[/*]
 [*]MelonLoader Preferences Manager installs to the "Mods" folder, recognised by a "melonprefmanager.mono.dll" file.[/*]
@@ -57,8 +57,8 @@ MelonLoader (mod loader):
 This installer handles MelonLoader, not mods for it. It exists so users can install MelonLoader through Vortex, and mod authors normally never package this.
 
   Requirements:
-    - Recognised by a file named "version.dll" in the archive.
-    - Requires BOTH a folder named "MelonLoader" and the loader file "version.dll".
+    - Recognised by a file named "winhttp.dll" or "version.dll" in the archive.
+    - Requires BOTH a folder named "MelonLoader" and the loader file "winhttp.dll" or "version.dll".
 
   Installs to: the game folder
 

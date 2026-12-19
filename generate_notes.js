@@ -419,20 +419,26 @@ const NON_UE_ENGINES = [
   "reengine",
 ];
 
+/** File names as inline code joined with "or" (`a` or `b`); empty string for none. */
+function codeOr(names) {
+  return names.map((n) => `\`${n}\``).join(" or ");
+}
+
 /**
  * Section for an installer that handles a modding TOOL or loader rather than a mod.
  * Mod authors do not package these; the note exists so they can tell the difference.
  */
-function toolBlock({ title, tool, marker, installsTo, extra }) {
+function toolBlock({ title, tool, marker, markers, installsTo, extra }) {
+  const named = codeOr(markers || (marker ? [marker] : []));
   return {
     title,
-    quick: marker ? `a \`${marker}\` file` : `the ${tool} files`,
+    quick: named ? `a ${named} file` : `the ${tool} files`,
     installsTo: installsTo || null,
     lead:
       `This installer handles ${tool}, not mods for it. It exists so users can ` +
       `install ${tool} through Vortex, and mod authors normally never package this.`,
     rules: [
-      marker ? `Recognised by a file named \`${marker}\` in the archive.` : null,
+      named ? `Recognised by a file named ${named} in the archive.` : null,
       ...(extra || []),
     ].filter(Boolean),
     pitfalls: [
@@ -1304,14 +1310,14 @@ const PROSE = [
     engine: ["unity-melon-bepinex"],
     loader: "mel",
     build: (v) => {
-      if (!v.MELON_FOLDER || !v.MELON_DLL_FILE) return null;
+      if (!v.MELON_FOLDER || !v.MELON_DLL_FILES.length) return null;
       return toolBlock({
         title: "MelonLoader (mod loader)",
         tool: "MelonLoader",
-        marker: v.MELON_DLL_FILE,
+        markers: v.MELON_DLL_FILES,
         installsTo: GAME_FOLDER_PROSE,
         extra: [
-          `Requires BOTH a folder named \`${v.MELON_FOLDER}\` and the loader file \`${v.MELON_DLL_FILE}\`.`,
+          `Requires BOTH a folder named \`${v.MELON_FOLDER}\` and the loader file ${codeOr(v.MELON_DLL_FILES)}.`,
         ],
       });
     },
@@ -2271,7 +2277,6 @@ function buildVars(src, table) {
     "BEPINEX_DLL_FILE",
     "BEPINEX_MOD_PATH",
     "MELON_FOLDER",
-    "MELON_DLL_FILE",
     "MELON_MODS_PATH",
     "BEPCFGMAN_FILE",
     "BEPCFGMAN_PATH",
@@ -2376,6 +2381,7 @@ function buildVars(src, table) {
     "MAPS_EXTS",
     "BEPINEX_MOD_FOLDERS",
     "MELON_MOD_FOLDERS",
+    "MELON_DLL_FILES",
   ]) {
     v[n] = resolveArray(n, src, table);
   }
@@ -2422,7 +2428,10 @@ function buildVars(src, table) {
   if (!readBy("testSave", ["SAVE_FILES", "SAVE_FILE"])) v.SAVE_FILES = [];
   // Loader marker files are named inconsistently across the Unity extensions.
   if (!v.BEPINEX_DLL_FILE) v.BEPINEX_DLL_FILE = val("BEPINEX_FILE", src, table);
-  if (!v.MELON_DLL_FILE) v.MELON_DLL_FILE = val("MELON_FILE", src, table);
+  if (!v.MELON_DLL_FILES.length) {
+    const melonFile = val("MELON_FILE", src, table);
+    if (melonFile) v.MELON_DLL_FILES = [melonFile];
+  }
   v.LOADERS = unityLoaders(v);
   v.WRAPS_PLUGINS = /\bfunction\s+pluginFolderName\b/.test(src);
   v.MELON_MANIFEST = /\bfunction\s+melonManifest\b/.test(src);

@@ -5,7 +5,7 @@
   "modId": 376,
   "name": "Game: Hollow Knight",
   "author": "ChemBoy1",
-  "version": "3.0.5",
+  "version": "3.0.6",
   "description": "Vortex support for Hollow Knight",
   "contributes": {
     "games": {

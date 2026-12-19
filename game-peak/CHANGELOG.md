@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.4] - 2026-12-19
+
+- Fixed: MelonLoader 0.7.4 and newer is now recognized and installed correctly.
+
 ## [1.1.3] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

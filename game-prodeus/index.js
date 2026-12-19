@@ -2,8 +2,8 @@
 Name: Prodeus Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.0.8
-Date: 2026-11-23
+Version: 1.0.9
+Date: 2026-12-19
 Notes:
 - 
 //////////////////////////////////////////*/
@@ -206,7 +206,7 @@ const MELON_URL_NIGHTLY = `https://nightly.link/LavaGang/MelonLoader/workflows/b
 const MELON_NIGHTLY_WORKFLOW = "build.yml";
 const MELON_NIGHTLY_BRANCH = "alpha-development";
 const MELON_FILE = "MelonLoader.dll";
-const MELON_DLL_FILE = "version.dll";
+const MELON_DLL_FILES = ["winhttp.dll", "version.dll"]; //proxy dll: winhttp.dll from MelonLoader 0.7.4, version.dll in older and custom builds
 const MELON_FOLDER = "MelonLoader";
 const MEL_STRING = "MelonLoader";
 const MEL_PLUGIN_STRING = "MelonPlugin";
@@ -1007,7 +1007,7 @@ function installBepinex(files) {
 //Test for MelonLoader files
 function testMelon(files, gameId) {
   const isFolder = files.some((file) => path.basename(file) === MELON_FOLDER);
-  const isDll = files.some((file) => path.basename(file) === MELON_DLL_FILE);
+  const isDll = files.some((file) => MELON_DLL_FILES.includes(path.basename(file).toLowerCase()));
   let supported = gameId === spec.game.id && isFolder && isDll;
 
   // Test for a mod installer.

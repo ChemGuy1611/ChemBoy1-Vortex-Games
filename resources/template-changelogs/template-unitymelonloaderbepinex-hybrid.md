@@ -1,5 +1,9 @@
 # template-unitymelonloaderbepinex-hybrid Changelog
 
+## [2026-12-19]
+
+- Fixed: `testMelon` recognises MelonLoader 0.7.4 and newer, whose proxy dll changed from `version.dll` to `winhttp.dll`. `MELON_DLL_FILE` is now the array `MELON_DLL_FILES = ["winhttp.dll", "version.dll"]`, matched case-insensitively, so older and custom builds that still ship `version.dll` keep working. The BepInEx installer is unaffected: it also needs a `BepInEx` folder, and the MelonLoader installer needs a `MelonLoader` folder.
+
 ## [2026-11-23]
 
 - Changed: `PARAMETERS` is an empty list when `PARAMETERS_STRING` is empty, so a blank argument is never passed, and the game object always sets `parameters: PARAMETERS`. Setting `PARAMETERS_STRING` is now the only step needed to add launch arguments.

@@ -2,6 +2,10 @@
 
 Covers `template-unitymelonloaderbepinex-hybrid`. Suite file: `tests/templates/unitymelonloaderbepinex-hybrid.test.js`.
 
+## [2026-12-19]
+
+- Added: a MelonLoader archive with a `winhttp.dll` proxy (0.7.4 and newer) is matched by the MelonLoader installer and installs at the game folder root, following the template's `MELON_DLL_FILES` change of this date. The existing `version.dll` cases stay, covering older and custom builds.
+
 ## [2026-11-23]
 
 - Changed: the `requiresLauncher` assertions expect the Steam result to carry `addInfo: { appId, parameters: [] }` and the Epic result `parameters: []`, matching the template's change of this date. The Xbox result is unchanged, because an empty `PARAMETERS` adds nothing after the `{ appExecName }` object.

@@ -5,7 +5,7 @@
   "modId": 2211,
   "name": "Game: How to Fish",
   "author": "ChemBoy1",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "description": "Vortex support for How to Fish",
   "contributes": {
     "games": {

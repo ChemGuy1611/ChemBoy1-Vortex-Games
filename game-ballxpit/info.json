@@ -5,7 +5,7 @@
   "modId": 1545,
   "name": "Game: BALL x PIT",
   "author": "ChemBoy1",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Vortex support for BALL x PIT",
   "contributes": {
     "games": {

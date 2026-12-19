@@ -5,7 +5,7 @@
   "modId": 1835,
   "name": "Game: MOUSE: P.I. For Hire",
   "author": "ChemBoy1",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Vortex support for MOUSE: P.I. For Hire",
   "contributes": {
     "games": {

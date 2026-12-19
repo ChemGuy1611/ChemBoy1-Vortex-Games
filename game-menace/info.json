@@ -5,7 +5,7 @@
   "modId": 1686,
   "name": "Game: MENACE",
   "author": "ChemBoy1",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Vortex support for MENACE",
   "contributes": {
     "games": {

@@ -2,8 +2,8 @@
 Name: Warhammer 40,000: Dawn of War IV Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.1.2
-Date: 2026-12-04
+Version: 1.1.3
+Date: 2026-12-19
 Notes:
 -
 //////////////////////////////////////////*/
@@ -246,7 +246,7 @@ const MELON_URL_NIGHTLY = `https://nightly.link/LavaGang/MelonLoader/workflows/b
 const MELON_NIGHTLY_WORKFLOW = "build.yml";
 const MELON_NIGHTLY_BRANCH = "alpha-development";
 const MELON_FILE = "MelonLoader.dll";
-const MELON_DLL_FILE = "version.dll";
+const MELON_DLL_FILES = ["winhttp.dll", "version.dll"]; //proxy dll: winhttp.dll from MelonLoader 0.7.4, version.dll in older and custom builds
 const MELON_FOLDER = "MelonLoader";
 const MEL_STRING = "MelonLoader";
 const MEL_PLUGIN_STRING = "MelonPlugin";
@@ -582,7 +582,12 @@ const IGNORE_DEPLOY = [
 ];
 //setup() calls ensureDirWritable on every entry, which CREATES them - so a folder listed here for a
 //loader the game cannot run leaves junk directories in the game install.
-let MODTYPE_FOLDERS = [BEPINEX_PATCHERS_PATH, BEPINEX_PLUGINS_PATH, BEPINEX_CONFIG_PATH, BUNDLE_PATH];
+let MODTYPE_FOLDERS = [
+  BEPINEX_PATCHERS_PATH,
+  BEPINEX_PLUGINS_PATH,
+  BEPINEX_CONFIG_PATH,
+  BUNDLE_PATH,
+];
 if (!isXna) {
   MODTYPE_FOLDERS.push(MELON_PLUGINS_PATH, MELON_MODS_PATH, MELON_CONFIG_PATH, MELON_USERLIB_PATH);
 }
@@ -1098,7 +1103,7 @@ function installBepinex(files) {
 function testMelon(files, gameId) {
   //const isMod = files.some(file => (path.basename(file) === MELON_FILE));
   const isFolder = files.some((file) => path.basename(file) === MELON_FOLDER);
-  const isDll = files.some((file) => path.basename(file) === MELON_DLL_FILE);
+  const isDll = files.some((file) => MELON_DLL_FILES.includes(path.basename(file).toLowerCase()));
   let supported = gameId === spec.game.id && isFolder && isDll;
 
   // Test for a mod installer.
@@ -2498,7 +2503,10 @@ async function readVersionFile(gamePath) {
     const firstLine = data.split(/\r?\n/)[0].trim();
     const match = firstLine.match(VER_PATTERN);
     if (!match) {
-      log("warn", `Could not parse game version from first line of ${VERSION_FILE}: "${firstLine}"`);
+      log(
+        "warn",
+        `Could not parse game version from first line of ${VERSION_FILE}: "${firstLine}"`,
+      );
       return undefined;
     }
     return match[0];

@@ -5,7 +5,7 @@
   "modId": 1797,
   "name": "Game: Grimshire",
   "author": "ChemBoy1",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Vortex support for Grimshire",
   "contributes": {
     "games": {

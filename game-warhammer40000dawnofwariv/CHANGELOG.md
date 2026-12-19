@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.3] - 2026-12-19
+
+- Fixed: MelonLoader 0.7.4 and newer is now recognized and installed correctly.
+
 ## [1.1.2] - 2026-12-04
 
 - Added: installer and mod type for Addressables .bundle files, deployed to Addressables/Base

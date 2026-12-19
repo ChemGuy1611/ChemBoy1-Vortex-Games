@@ -2,8 +2,8 @@
 Name: MENACE Vortex Extension
 Structure: Unity MelonLoader
 Author: ChemBoy1
-Version: 1.0.7
-Date: 2026-11-23
+Version: 1.0.8
+Date: 2026-12-19
 //////////////////////////////////////////*/
 
 //Import libraries
@@ -89,7 +89,7 @@ const XBOX_SAVE_STRING = "znaey1dw2bdpr"; //string after "ID_"
 const BEPINEX_BUILD = "il2cpp"; // 'mono' or 'il2cpp' - check for "il2cpp_data" folder
 const ARCH = "x64"; //'x64' or 'x86' game architecture (64-bit or 32-bit)
 const allowMelPrefMan = false; //should MelonPreferencesManager be downloaded? False until figure out UniverseLib dependency
-const allowMelonNexus = true; //MelonLoader is sourced from this game's own Nexus page (current behavior). Flip false to switch to the GitHub release instead.
+const allowMelonNexus = false; //true = source MelonLoader from this game's own Nexus page instead of the GitHub release.
 const useMelonNightly = false; //use the GitHub Actions nightly build instead of the latest stable release? Only applies when allowMelonNexus is false.
 
 // -- END EDIT ZONE -- /////////////////////////////////////////////////////////////////////////////////
@@ -278,9 +278,8 @@ const MODKIT_URL_API = "https://api.github.com/repos/antistrategie/MenaceModkit"
 //MODPACKLOADER_REQUIREMENTS); the ~120 MB manager app in the archive is not deployed.
 const MODMANAGER_ARC_NAME = "menace-mod-manager-win-x64.zip";
 
-//MelonLoader (module-based). Not the live default today - see allowMelonNexus, which keeps the
-//existing Nexus-sourced download - but wired so a future flip to allowMelonNexus = false switches
-//the extension onto GitHub without any other code changes.
+//MelonLoader (module-based), downloaded from the GitHub release. Not used when allowMelonNexus is
+//true, which switches the download to this game's own Nexus page.
 const MELON_REQUIREMENTS = [
   {
     archiveFileName: MELON_ZIP,
@@ -291,7 +290,13 @@ const MELON_REQUIREMENTS = [
     findMod: (api) => findModByFile(api, MELON_ID, MELON_FILE),
     findDownloadId: (api) => findDownloadIdByFile(api, MELON_ZIP),
     fileArchivePattern: new RegExp(`^MelonLoader\\.${ARCH}\\.zip$`, "i"),
-    resolveVersion: (api) => resolveVersionByModVersion(api, MELON_REQUIREMENTS[0]),
+    //MelonLoader from the MENACE Nexus page is a CI build stamped 0.8.0-ci.N, which semver ranks
+    //above the later 0.7.4 release (upstream renumbered back down). Read any CI build as outdated
+    //so the GitHub release is offered once; after that install the stamped version is the real tag.
+    resolveVersion: async (api) => {
+      const installed = await resolveVersionByModVersion(api, MELON_REQUIREMENTS[0]);
+      return /-ci\./i.test(installed) ? "0.0.0" : installed;
+    },
     autoInstall: false,
   },
 ];
@@ -3164,8 +3169,8 @@ async function onCheckModVersion(api, gameId, mods, forced) {
   }
 }
 
-// Download MelonLoader - this game's own Nexus page by default (current behavior), or the GitHub
-// stable release / nightly build if allowMelonNexus is switched off.
+// Download MelonLoader - the GitHub stable release / nightly build, or this game's own Nexus page
+// if allowMelonNexus is switched on.
 async function downloadMelon(api, gameSpec, check = true) {
   if (allowMelonNexus) {
     return downloadMelonNexus(api, gameSpec, check);

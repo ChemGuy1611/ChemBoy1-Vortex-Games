@@ -5,7 +5,7 @@
   "modId": 2467,
   "name": "Game: over the hill",
   "author": "ChemBoy1",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Vortex support for over the hill",
   "contributes": {
     "games": {

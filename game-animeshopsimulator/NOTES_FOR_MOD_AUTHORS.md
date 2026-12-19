@@ -8,7 +8,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 
 | Mod Type | Archive must contain | Installs to |
 | --- | --- | --- |
-| MelonLoader (mod loader) | a `version.dll` file | the game folder |
+| MelonLoader (mod loader) | a `winhttp.dll` or `version.dll` file | the game folder |
 | Root / Game Folder Mods | a `Anime Shop Simulator_Data` folder | the game folder |
 | MelonLoader Preferences Manager | a `melonprefmanager.il2cpp.dll` file | `Mods` |
 | Assembly Replacement Mods | a `GameAssembly.dll` file | the game folder |
@@ -25,8 +25,8 @@ This installer handles MelonLoader, not mods for it. It exists so users can inst
 
 **Requirements:**
 
-- Recognised by a file named `version.dll` in the archive.
-- Requires BOTH a folder named `MelonLoader` and the loader file `version.dll`.
+- Recognised by a file named `winhttp.dll` or `version.dll` in the archive.
+- Requires BOTH a folder named `MelonLoader` and the loader file `winhttp.dll` or `version.dll`.
 
 Installs to: the game folder
 

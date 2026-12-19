@@ -5,7 +5,7 @@
   "modId": 1495,
   "name": "Game: Megabonk",
   "author": "ChemBoy1",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "description": "Vortex support for Megabonk",
   "contributes": {
     "games": {
