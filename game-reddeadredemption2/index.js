@@ -2,10 +2,10 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.6.1
-Date: 2026-12-10
+Version: 1.7.0
+Date: 2026-12-18
 Notes:
--
+- RedM (multiplayer client) registered as a separate game
 ///////////////////////////////////////////*/
 
 //Import libraries
@@ -333,6 +333,19 @@ const IGNORE_DEPLOY = [
   path.join("**", "license*.{txt,md,rtf,pdf,html,htm}"),
 ];
 
+//RedM - Cfx.re's multiplayer client for RDR2, registered as a second game. Only its client file overrides (a "citizen"
+//folder, see REDM_FOLDERS) are managed there: story-mode mods (LML, ScriptHook, ASI) do not load in RedM.
+const REDM_ID = "redm";
+const REDM_NAME = "RedM";
+const REDM_FOLDER = "RedM"; //install folder in Local AppData - fixed, the client always installs itself there
+const REDM_EXEC = "RedM.exe"; //sits beside RedM.app, not inside it
+const REDM_APP_FOLDER = "RedM.app"; //the client's data folder - "citizen" overrides deploy here
+const REDM_MOD_ID = `${REDM_ID}-mod`; //installer id only - installs to the default mod folder (RedM.app)
+const REDM_INSTALLER_URL = "https://runtime.fivem.net/redm/RedM.exe"; //Cfx.re's RedM bootstrapper, always the latest
+const REDM_TERMS_URL = "https://redm.net/terms";
+const REDM_SITE_URL = "https://redm.net/";
+const REDM_EXE_MAGIC = "MZ"; //first bytes of every Windows program - anything else is an error page, not the installer
+
 //filled in from data above
 const spec = {
   game: {
@@ -411,6 +424,30 @@ if (needsModInstaller) {
     targetPath: path.join("{gamePath}", MOD_PATH),
   });
 }
+
+//RedM - no store, no Nexus domain of its own: RDR2 downloads install here, and links and update checks use RDR2's pages
+const specRedM = {
+  game: {
+    id: REDM_ID,
+    name: REDM_NAME,
+    shortName: REDM_NAME,
+    logo: `${REDM_ID}.jpg`,
+    mergeMods: true,
+    requiresCleanup: true,
+    requiredFiles: [REDM_EXEC],
+    compatible: {
+      dinput: false,
+      enb: false,
+      nexusPageId: GAME_ID,
+      compatibleDownloads: [GAME_ID],
+    },
+    details: {
+      supportsSymlinks: allowSymlinks,
+      ignoreConflicts: IGNORE_CONFLICTS,
+      ignoreDeploy: IGNORE_DEPLOY,
+    },
+  },
+};
 
 //3rd party tools and launchers
 const tools = [
@@ -2754,6 +2791,158 @@ function notifyAsiConfigs(api, profileId) {
   _asiConfigListeners.forEach((listener) => listener());
 }
 
+// REDM FUNCTIONS ///////////////////////////////////////////////////
+
+//Find RedM - it always installs itself to Local AppData, with no store or registry entry to look up.
+//undefined when it is not installed: Vortex then treats RedM like any game no store has (log only, no notification).
+async function findRedM() {
+  const redmPath = path.join(LOCALAPPDATA, REDM_FOLDER);
+  return (await statCheckAsync(redmPath, REDM_EXEC)) ? redmPath : undefined;
+}
+
+//The RedM client folder closest to the archive root ("citizen", or nested as in "RedM Application Data\citizen")
+function redmCitizenRoot(files) {
+  let found;
+  for (const file of files) {
+    if (file.endsWith(path.sep)) continue;
+    const dirs = file.split(path.sep).slice(0, -1);
+    const idx = dirs.findIndex((folder) => REDM_FOLDERS.includes(folder.toLowerCase()));
+    if (idx === -1 || (found !== undefined && idx >= found.depth)) continue;
+    found = {
+      depth: idx,
+      parent: dirs.slice(0, idx).join(path.sep), //wrapper folders above it - "" at the archive root
+      folder: dirs.slice(0, idx + 1).join(path.sep),
+    };
+  }
+  return found;
+}
+
+//Test for any mod installed to RedM - the installer either takes its RedM client files or refuses it
+function testRedMMod(files, gameId) {
+  let supported = gameId === specRedM.game.id;
+  // Test for a mod installer
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Install the RedM client folder into RedM.app, wrapper folders stripped. A full mod archive (game version beside the
+//RedM one) installs only its RedM part. A mod without one is refused - files RedM does not read never land in its folder.
+function installRedMMod(api, files) {
+  const root = redmCitizenRoot(files);
+  if (root === undefined) {
+    api.showErrorNotification(
+      `Cannot install this mod for ${REDM_NAME}`,
+      `${REDM_NAME} only reads client files from a "citizen" folder, and this mod has none. ` +
+        `Story-mode mods (Lenny's Mod Loader, ScriptHook, ASI plugins) do not work in ${REDM_NAME} - ` +
+        `install them for ${GAME_NAME} instead.`,
+      { allowReport: false },
+    );
+    //util.UserCanceled, not a plain VortexError - see cancelDocumentsInstall
+    throw new util.UserCanceled(false);
+  }
+  const folderPrefix = (root.folder + path.sep).toLowerCase();
+  const instructions = files
+    .filter((file) => !file.endsWith(path.sep) && file.toLowerCase().startsWith(folderPrefix))
+    .map((file) => ({
+      type: "copy",
+      source: file,
+      destination: root.parent === "" ? file : file.slice(root.parent.length + 1),
+    }));
+  return Promise.resolve({ instructions });
+}
+
+//Make sure RedM.app is writable
+async function setupRedM(discovery) {
+  return vfs.ensureDirWritableAsync(path.join(discovery.path, REDM_APP_FOLDER));
+}
+
+//Download Cfx.re's RedM installer and run it, once the user agrees to RedM's Terms of Service. The installer shows no
+//terms of its own (the redm.net download page is the only place they are agreed to), so this dialog stands in for it.
+//With RedM already installed, it replaces RedM.exe with the latest one and starts the client, which updates itself.
+async function installRedM(api) {
+  const AGREE = `I Agree, Install ${REDM_NAME}`;
+  const result = await api.showDialog(
+    "question",
+    `Install ${REDM_NAME}`,
+    {
+      text:
+        `${REDM_NAME} is Cfx.re's multiplayer client for ${GAME_NAME}. Vortex downloads its installer from ` +
+        `Cfx.re and runs it. ${REDM_NAME} installs into your Local AppData folder and then starts.\n\n` +
+        `By continuing, you agree to the ${REDM_NAME} Terms of Service.\n\n` +
+        `Story-mode mods (Lenny's Mod Loader, ScriptHook, ASI plugins) do not work in ${REDM_NAME}. ` +
+        `In Vortex, ${REDM_NAME} only manages the ${REDM_NAME} versions of visual mods (a "citizen" folder).`,
+      links: [
+        {
+          label: `Read the ${REDM_NAME} Terms of Service`,
+          action: () => window.api.shell.openUrl(REDM_TERMS_URL),
+        },
+      ],
+    },
+    [{ label: "Cancel" }, { label: AGREE }],
+  );
+  if (result.action !== AGREE) return;
+  let tempFolder;
+  try {
+    tempFolder = await fsp.mkdtemp(path.join(util.getVortexPath("temp"), `${REDM_ID}-`));
+    const response = await fetch(REDM_INSTALLER_URL);
+    if (!response.ok) {
+      throw new VortexError(`Download failed (HTTP ${response.status})`, {
+        kind: "http:bad-status",
+        url: REDM_INSTALLER_URL,
+        statusCode: response.status,
+      });
+    }
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.toString("latin1", 0, REDM_EXE_MAGIC.length) !== REDM_EXE_MAGIC) {
+      throw new VortexError(`The downloaded file is not the ${REDM_NAME} installer`, {
+        kind: "download:is-html",
+        url: REDM_INSTALLER_URL,
+      });
+    }
+    const downloadPath = path.join(tempFolder, REDM_EXEC);
+    await fsp.writeFile(downloadPath, data);
+    //run it from RedM's own folder, never from the temp folder. The current RedM installer (it updates itself to the
+    //latest release first) only installs itself to Local AppData when started from a folder that looks like Downloads
+    //or the Desktop; anywhere else it installs RedM.app beside itself. Started in RedM's folder, it sets up RedM right
+    //there, which is where Vortex looks.
+    const redmPath = path.join(LOCALAPPDATA, REDM_FOLDER);
+    const installerPath = path.join(redmPath, REDM_EXEC);
+    await fsp.mkdir(redmPath, { recursive: true });
+    await fsp.copyFile(downloadPath, installerPath);
+    //resolves when the installer exits - it starts the client and quits
+    await api.runExecutable(installerPath, [], { cwd: redmPath, suggestDeploy: false });
+  } catch (err) {
+    api.sendNotification({
+      id: `${REDM_ID}-install-failed`,
+      type: "error",
+      title: `Failed to install ${REDM_NAME}`,
+      message: `${err?.message ?? err}. You can download ${REDM_NAME} from its website instead.`,
+      actions: [{ title: "Open redm.net", action: () => window.api.shell.openUrl(REDM_SITE_URL) }],
+    });
+    return;
+  } finally {
+    if (tempFolder !== undefined) {
+      await fsp.rm(tempFolder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+  //RedM is in place now - let Vortex find it, no rescan needed
+  await api
+    .emitAndAwait("discover-game", REDM_ID)
+    .catch((err) => log("warn", `[${REDM_ID}] Could not discover ${REDM_NAME}: ${err}`));
+}
+
 //Setup function
 async function setup(discovery, api, gameSpec) {
   // SYNCHRONOUS CODE ////////////////////////////////////
@@ -2992,6 +3181,25 @@ function applyGame(context, gameSpec) {
     300,
     "open-ext",
     {},
+    `Install ${REDM_NAME}`,
+    () => {
+      installRedM(context.api).catch((err) =>
+        context.api.showErrorNotification(`Failed to install ${REDM_NAME}`, err, {
+          allowReport: false,
+        }),
+      );
+    },
+    () => {
+      const state = context.api.getState();
+      const gameId = selectors.activeGameId(state);
+      return gameId === GAME_ID;
+    },
+  );
+  context.registerAction(
+    "mod-icons",
+    300,
+    "open-ext",
+    {},
     "Open Config Folder",
     () => {
       try {
@@ -3147,6 +3355,37 @@ function applyGame(context, gameSpec) {
       const gameId = selectors.activeGameId(state);
       return gameId === GAME_ID;
     },
+  );
+}
+
+//Let Vortex know about the game - REDM
+function applyGameRedM(context, gameSpec) {
+  const game = {
+    ...gameSpec.game,
+    queryPath: findRedM,
+    executable: () => REDM_EXEC,
+    queryModPath: () => REDM_APP_FOLDER, //every RedM mod is a "citizen" folder for RedM.app
+    setup: async (discovery) => await setupRedM(discovery),
+    supportedTools: [
+      {
+        id: `${REDM_ID}-customlaunch`,
+        name: "Custom Launch",
+        logo: `${REDM_ID}.png`,
+        executable: () => REDM_EXEC,
+        requiredFiles: [REDM_EXEC],
+        detach: true,
+        relative: true,
+        exclusive: true,
+        shell: true,
+      },
+    ],
+  };
+  context.registerGame(game);
+
+  //register mod installers
+  //31 - only for RedM, so it never competes with the RDR2 installers; just kept apart from their priorities
+  context.registerInstaller(REDM_MOD_ID, 31, testRedMMod, (files) =>
+    installRedMMod(context.api, files),
   );
 }
 
@@ -4116,6 +4355,7 @@ function AsiConfigGroup({ group, onOpen }) {
 //main function
 function main(context) {
   applyGame(context, spec);
+  applyGameRedM(context, specRedM);
   context.once(() => {
     // put code here that should be run (once) when Vortex starts up
     const api = context.api;

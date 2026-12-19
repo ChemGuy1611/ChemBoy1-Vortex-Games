@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.0] - 2026-12-18
+
+- Added: RedM, the multiplayer client, as a second game. It installs the RedM version of visual mods (the "citizen" folder in Visual Redemption, NLR, VESTIGIA and others) into RedM's own folder. Mods without RedM files are refused, with the reason. RedM also gets a "Custom Launch" tool.
+- Added: "Install RedM" button on the Red Dead Redemption 2 mods toolbar. After you agree to the RedM Terms of Service, it downloads and runs the RedM installer, and Vortex finds RedM without a rescan. Clicking it again with RedM installed updates RedM.
+
 ## [1.6.1] - 2026-12-10
 
 - Fixed: LML replace mods packed without their "replace" folder (an "update" or "update_4" folder holding "x64") installed into the game's own "x64" folder instead of "lml\replace".

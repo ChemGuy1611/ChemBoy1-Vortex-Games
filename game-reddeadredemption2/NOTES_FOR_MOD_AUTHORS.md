@@ -14,6 +14,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | ScriptHookRDR2 | a `scripthookrdr2.dll` file | the game folder |
 | Root / Game Folder Mods | a `x64`, `RampageFiles` or `reshade-shaders` folder | the game folder |
 | ASI Loader | a `dinput8.dll` or `version.dll` file | the game folder |
+| RedM Client Files | a "citizen" folder | `RedM.app` |
 | ASI Plugin | - | the game folder |
 | .NET Scripts (ScriptHookRDR2 .NET) | a `.cs`, `.vb` or .NET `.dll` script | `scripts` |
 | LML Mod | a `install.xml` file and a `.ytd`, `.ydr`, `.ydd`, `.yft`, `.ymt`, `.ymap`, `.ytyp`, `.ybn`, `.awc`, `.meta`, `.ymf`, `.yld` or `.gxt2` file | `lml` |
@@ -95,6 +96,22 @@ Installs to: the game folder
 Recognised when the archive contains a `dinput8.dll` or `version.dll` file.
 
 Installs to: the game folder
+
+## RedM Client Files
+
+RedM, the multiplayer client, is registered as a second game, found in the RedM folder in Local AppData. It only takes the RedM version of a mod: the "citizen" folder that RedM reads its client file overrides from, installed to RedM's "RedM.app" folder.
+
+**Requirements:**
+
+- The "citizen" folder closest to the archive root is installed, with the folders above it stripped. A full archive that also holds the story-mode version installs only its RedM part.
+- An archive with no "citizen" folder is refused with a message. Story-mode mods (Lenny's Mod Loader, ScriptHook, ASI plugins) do not load in RedM.
+- Installing the same archive for Red Dead Redemption 2 leaves the "citizen" folder out.
+
+Installs to: `RedM.app`
+
+**Common mistakes:**
+
+- Ship one "citizen" folder per archive. With several RedM variants at the same depth, only the first is installed.
 
 ## ASI Plugin
 

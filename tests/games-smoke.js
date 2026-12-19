@@ -29,6 +29,7 @@
 // "registerGame called N times" finding is dropped for these games when N matches.
 const MULTI_GAME = {
   doom3: [2, "DOOM 3 and DOOM 3: BFG Edition, registered as separate games"],
+  reddeadredemption2: [2, "Red Dead Redemption 2 and the RedM multiplayer client"],
   robocoproguecity: [2, "base game and the standalone Unfinished Business expansion"],
   systemshock225thanniversaryremaster: [
     2,

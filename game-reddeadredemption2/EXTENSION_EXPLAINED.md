@@ -8,6 +8,10 @@
 | Engine / Structure | Basic Game |
 | Author | ChemBoy1 |
 
+### Notes
+
+- RedM (multiplayer client) registered as a separate game
+
 ## Key Identifiers
 
 | Property | Value |
@@ -69,6 +73,7 @@ Installers run in priority order (lower number = tested first). The first instal
 | `reddeadredemption2-config` | 37 |
 | `reddeadredemption2-save` | 39 |
 | `reddeadredemption2-fallback` | 49 |
+| `redm-mod` | 31 |
 
 ## Registered Tools
 
@@ -83,6 +88,7 @@ These buttons appear in the Vortex mod-icons toolbar when this game is active:
 - Download Lenny's Mod Loader
 - Download ScriptHookRDR2 V2
 - Download Visual Redemption
+- Install RedM
 - Open Config Folder
 - Open Save Folder
 - Open PCGamingWiki Page

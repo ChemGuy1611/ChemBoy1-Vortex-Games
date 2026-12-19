@@ -108,6 +108,26 @@ Mod archives come in every combination of the above. Shapes seen on popular mods
 - Whether every file is served from the CDN, or only large or older ones.
 - `openRdr2ModsFilePage` against the running app.
 
+## RedM (multiplayer client)
+
+RedM is Cfx.re's multiplayer platform for Red Dead Redemption 2 (FiveM's sibling). It joins community servers and does not load story-mode mods (LML, ScriptHook, ASI). What it does read are client file overrides in a `citizen` folder, and popular visual mods ship a RedM version in that shape: Visual Redemption ("VisualR for RedM"), NLR, VESTIGIA (nested as `RedM Application Data/citizen`), Nova Vision. There is no RedM game domain on Nexus; those files come from Red Dead Redemption 2 mod pages.
+
+- **Install location is fixed:** `%LOCALAPPDATA%\RedM`, with `RedM.exe` in that folder and the client data in `RedM.app` beside it. `RedM.app\CitizenFX.ini` holds `[Game] IVPath=<game folder>`. No store id and no registry install key; the installer writes an HKCU uninstall entry (`CitizenFX_RedM`).
+- **Overrides go in `RedM.app\citizen`.** The updater's manifest, `content_index.xml`, tracks only `control\settings.meta` and `gameconfig.xml` under `citizen\common\data`, so preset files such as `levels\rdr3\*`, `timecycle\*` and `visualsettings.dat` are untracked additions. No `mods` or `plugins` folder exists out of the box.
+- **The installer is a small bootstrapper** at `https://runtime.fivem.net/redm/RedM.exe` (signed by Rockstar Games, Inc.; redirects to `content.cfx.re/mirrors/client_download/RedM.exe`, dated 2026-02-25 in December 2026). That file is only a stub: on its first run it reads the update channel head (`https://cfx-content.akamaized.net/updates/heads/redm/production`, headers `x-amz-meta-bootstrap-version` / `-object` / `-size`) and replaces itself with the current production bootstrapper before deciding where to install (`Bootstrap_DoBootstrap` in `code/client/launcher/Bootstrap.cpp`). Where it installs depends on the folder it is started from (`Install_RunInstallMode` in `code/client/launcher/Installer.cpp`, `citizenfx/fivem`):
+  - **The production build** (checked December 2026: head dated 2026-12-10) switches to installer mode only when its folder looks like a download folder: a path containing `downloads`, `\dls` or `\Desktop` with more than 2 other files beside it, or any folder with more than 5. Installer mode copies the exe to `%LOCALAPPDATA%\RedM\RedM.exe`, creates `RedM.app`, adds Start menu and desktop shortcuts, starts the installed copy and exits. Anywhere else (an empty temp folder, for example) it runs as a portable install and creates `RedM.app` beside itself, client data and game cache included (several GB).
+  - **The source on `master` since 2026-11-13** (commit `6df6c2f892`, "always install into AppData") always installs into `%LOCALAPPDATA%\RedM` unless it already runs from there. With RedM already installed, it deletes the cache and `content_index.xml` files (forcing a full file check) and starts the client. Not yet in the production build: the self-updated 2026-12-10 bootstrapper, started from an empty folder, still installed beside itself.
+  - Started from `%LOCALAPPDATA%\RedM` itself, both behave the same: RedM is set up in place. That is how `game-reddeadredemption2` runs it.
+- **The installer shows no terms of its own.** The Terms of Service gate on <https://redm.net/> (terms at <https://redm.net/terms>) is the only place they are agreed to, so anything that downloads the bootstrapper directly has to show the terms itself.
+
+`game-reddeadredemption2` registers RedM as a second game (`redm`, `compatibleDownloads` = the Red Dead Redemption 2 domain). Its one installer takes the `citizen` folder closest to the archive root into `RedM.app` and refuses archives without one. The Red Dead Redemption 2 installers leave `citizen` folders out. An "Install RedM" button on the Red Dead Redemption 2 mods toolbar shows a terms dialog, then downloads the bootstrapper, copies it into `%LOCALAPPDATA%\RedM`, runs it from there and has Vortex discover RedM.
+
+### RedM: not yet confirmed by a live test
+
+- Whether a RedM update deletes or restores changed or untracked `citizen` files (overrides would then need a redeploy after each update).
+- Whether servers kick or warn players with modified `citizen` files.
+- Hardlink deployment into `RedM.app` with the staging folder on the same drive.
+
 ## See also
 
 `BROWSER_MODULES.md` (the browser-page family, the adapter contract, and the adopter table).

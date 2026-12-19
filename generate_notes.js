@@ -2185,6 +2185,30 @@ const PROSE = [
       }),
   },
   {
+    fn: "testRedMMod",
+    engine: NON_UE_ENGINES,
+    build: () => ({
+      title: "RedM Client Files",
+      quick: 'a "citizen" folder',
+      installsTo: "RedM.app",
+      lead:
+        "RedM, the multiplayer client, is registered as a second game, found in the RedM folder in " +
+        'Local AppData. It only takes the RedM version of a mod: the "citizen" folder that RedM reads ' +
+        'its client file overrides from, installed to RedM\'s "RedM.app" folder.',
+      rules: [
+        'The "citizen" folder closest to the archive root is installed, with the folders above it ' +
+          "stripped. A full archive that also holds the story-mode version installs only its RedM part.",
+        'An archive with no "citizen" folder is refused with a message. Story-mode mods (Lenny\'s Mod ' +
+          "Loader, ScriptHook, ASI plugins) do not load in RedM.",
+        'Installing the same archive for Red Dead Redemption 2 leaves the "citizen" folder out.',
+      ],
+      pitfalls: [
+        'Ship one "citizen" folder per archive. With several RedM variants at the same depth, only ' +
+          "the first is installed.",
+      ],
+    }),
+  },
+  {
     fn: "testFallback",
     engine: NON_UE_ENGINES,
     build: (v) => ({

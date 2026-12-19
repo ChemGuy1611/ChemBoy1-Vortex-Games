@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.5] - 2026-12-18
+
+- Fixed: UZDoom downloader gets correct zip file, not .pdb zip.
+
 ## [1.0.4] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.

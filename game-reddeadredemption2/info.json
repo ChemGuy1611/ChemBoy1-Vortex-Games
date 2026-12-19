@@ -3,15 +3,19 @@
   "id": "reddeadredemption2",
   "gameId": 3024,
   "modId": 2627,
-  "name": "Game: Red Dead Redemption 2",
+  "name": "Game: Red Dead Redemption 2 and RedM",
   "author": "ChemBoy1",
-  "version": "1.6.1",
-  "description": "Vortex support for Red Dead Redemption 2",
+  "version": "1.7.0",
+  "description": "Vortex support for Red Dead Redemption 2 and RedM",
   "contributes": {
     "games": {
       "reddeadredemption2": {
         "nexusGameId": 3024,
         "name": "Red Dead Redemption 2"
+      },
+      "redm": {
+        "nexusGameId": 3024,
+        "name": "RedM"
       }
     }
   }

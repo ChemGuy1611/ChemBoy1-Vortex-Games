@@ -5,7 +5,7 @@
   "modId": 1319,
   "name": "Game: DOOM I & II (UZDoom)",
   "author": "ChemBoy1",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Vortex support for DOOM I & II (UZDoom)",
   "contributes": {
     "games": {

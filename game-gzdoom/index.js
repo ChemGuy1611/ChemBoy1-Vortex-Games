@@ -2,8 +2,8 @@
 Name: Doom I & II (UZDoom) Vortex Extension
 Structure: Mod Loader (Any Folder)
 Author: ChemBoy1
-Version: 1.0.4
-Date: 2026-11-23
+Version: 1.0.5
+Date: 2026-12-18
 ///////////////////////////////////////*/
 /*
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣀⣀⣀⣠⣤⣤⣤⡴⣦⡴⣖⠶⣴⠶⡶⣖⡶⣶⢶⣲⡾⠿⢿⡷⣾⢿⣷⣦⢾⣷⣾⣶⣤⣀⣰⣤⣀⡀⠀⠀⢀⣴⣿⡿⡿⣿⣿⣦⣄⠀⠀⣠⣴⣿⡿⢿⡿⣷⣦⡄⠀⠀⢀⣀⣤⣦⣀⣤⣶⣶⣷⣦⣴⡿⢿⡷⣿⠿⡿⣿⣷⢶⣦⢴⡲⣦⢶⡶⢶⡲⣖⡶⣦⣤⣤⣤⣤⣤⣤⣀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
@@ -133,7 +133,7 @@ const REQUIREMENTS = [
     userFacingName: UZDOOM_NAME,
     githubUrl: UZDOOM_URL_API,
     findMod: (api) => findModByFile(api, UZDOOM_ID, UZDOOM_EXEC),
-    fileArchivePattern: new RegExp(/^Windows-UZDoom-Release-x86_64/, "i"),
+    fileArchivePattern: new RegExp(/^Windows-UZDoom-Release-x86_64\.zip/, "i"),
     findDownloadId: (api) => findDownloadIdByFile(api, UZDOOM_ARC_NAME),
     resolveVersion: (api) => resolveVersionByModVersion(api, REQUIREMENTS[0]), //reads the version stamped on the installed mod at install time; use when the version is only in the release tag (asset filename is versionless) and fileArchivePattern has no capture group
   }, //*/

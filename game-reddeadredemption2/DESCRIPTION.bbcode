@@ -1,4 +1,4 @@
-This extension adds Red Dead Redemption 2 modding support to Vortex Mod Manager.
+This extension adds Red Dead Redemption 2 and RedM modding support to Vortex Mod Manager.
 
 [b]You must install manually: Use the Manual Download, then drag and drop the archive onto the Vortex Extensions view to install.[/b]
 
@@ -16,6 +16,7 @@ This extension adds Red Dead Redemption 2 modding support to Vortex Mod Manager.
 [*][b]Browse and install mods from RDR2Mods.com[/b] inside Vortex, plus a Visual Redemption download button with update notifications.[/*]
 [*][b]Rockstar Games Launcher installs are detected[/b], not only Steam and Epic.[/*]
 [*][b]Mods stay out of Red Dead Online:[/b] the game starts in offline mode while mods are deployed, and Red Dead Online is available again once you purge.[/*]
+[*][b]RedM support:[/b] RedM, the multiplayer client, is its own game in Vortex. The RedM versions of visual mods (the "citizen" folder in Visual Redemption, NLR, VESTIGIA and others) install into RedM's own folder, and an "Install RedM" button downloads and installs RedM for you after you agree to its Terms of Service.[/*]
 [/list]
 [b]✅ Supported Versions:[/b]
 [list]
@@ -35,6 +36,7 @@ This extension adds Red Dead Redemption 2 modding support to Vortex Mod Manager.
 [*]ScriptHookRDR2 mods with a "scripthookrdr2.dll" file install to the game folder.[/*]
 [*]Root Folder mods with a "x64", "RampageFiles" or "reshade-shaders" folder install to the game folder.[/*]
 [*]ASI Loader installs to the game folder, recognised by a "dinput8.dll" or "version.dll" file.[/*]
+[*]RedM Client Files mods with a "citizen" folder install to the "RedM.app" folder.[/*]
 [*]ASI Plugin mods install to the game folder.[/*]
 [*].NET Scripts (ScriptHookRDR2 .NET) mods with a ".cs" or ".vb" or .NET ".dll" script install to `scripts`.[/*]
 [*]LML mods with an "install.xml" file and a ".ytd", ".ydr", ".ydd", ".yft", ".ymt", ".ymap" or one of 7 other file types install to the "lml" folder.[/*]
@@ -51,6 +53,8 @@ This extension adds Red Dead Redemption 2 modding support to Vortex Mod Manager.
 [*]Launch the LML Mod Manager from the Vortex dashboard to choose the options of LML mods that have them.[/*]
 [*]Change the settings of your ASI mods from the "ASI Configs" page in the sidebar. It lists the .ini config files of your deployed ASI mods, with a button to open each file in your text editor.[/*]
 [*]When you deploy, Vortex writes the offline-mode argument (-scOfflineOnly) to the game's "commandline.txt" file, so the game always starts in offline mode while mods are deployed, however you launch it. Mods are never loaded with Red Dead Online available. Purging your mods removes the argument again, so Red Dead Online is available after a purge. Any other lines you added to "commandline.txt" are left alone.[/*]
+[*]To install RedM, use the "Install RedM" button within the folder icon on the Red Dead Redemption 2 Mods toolbar. Vortex then finds RedM as a separate game. Clicking the button again later updates RedM.[/*]
+[*]To mod RedM, switch to the RedM game in Vortex and install mods there. Only a mod's RedM version (its "citizen" folder) is installed; a mod without one is refused. Story-mode mods (Lenny's Mod Loader, ScriptHook, ASI plugins) do not work in RedM.[/*]
 [/list]
 [b]📝 Notes for Mod Authors:[/b]
 [spoiler]
@@ -136,6 +140,22 @@ ASI Loader:
 Recognised when the archive contains a "dinput8.dll" or "version.dll" file.
 
   Installs to: the game folder
+
+========================================================================
+
+RedM Client Files:
+
+RedM, the multiplayer client, is registered as a second game, found in the RedM folder in Local AppData. It only takes the RedM version of a mod: the "citizen" folder that RedM reads its client file overrides from, installed to RedM's "RedM.app" folder.
+
+  Requirements:
+    - The "citizen" folder closest to the archive root is installed, with the folders above it stripped. A full archive that also holds the story-mode version installs only its RedM part.
+    - An archive with no "citizen" folder is refused with a message. Story-mode mods (Lenny's Mod Loader, ScriptHook, ASI plugins) do not load in RedM.
+    - Installing the same archive for Red Dead Redemption 2 leaves the "citizen" folder out.
+
+  Installs to: "RedM.app"
+
+  Common mistakes:
+    - Ship one "citizen" folder per archive. With several RedM variants at the same depth, only the first is installed.
 
 ========================================================================
 
