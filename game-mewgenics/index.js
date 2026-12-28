@@ -110,6 +110,9 @@ const MEWJECTOR_FILE = "version.dll";
 const MEWJECTOR_PAGE_NO = 218;
 const MEWJECTOR_FILE_NO = 780;
 const MEWJECTOR_DOMAIN = GAME_ID;
+const MEWJECTOR_CONFIG_FILE = "chainloader.ini";
+const MEWJECTOR_MANIFEST_FILE = "vortex_mewjector_manifest.txt"; //list of DLLs for Mewjector to load, written by Vortex
+const MEWJECTOR_MAX_PATH = 258; //Mewjector reads each line, with its line ending, into a 260 character buffer
 
 const MEWJECTOR_MOD_ID = `${GAME_ID}-mewjectormod`;
 const MEWJECTOR_MOD_NAME = "Mewjector Mod";
@@ -1138,6 +1141,59 @@ exit`; //*/
   );
 }
 
+//Point Mewjector at our DLL list. Mewtator uses the same setting, and sets it again when it launches the game.
+//latin1 keeps every byte of the rest of the file as it was.
+async function setMewjectorConfig(configPath) {
+  const contents = await fsp.readFile(configPath, { encoding: "latin1" });
+  const setting = `MewtatorManifest=${MEWJECTOR_MANIFEST_FILE}`;
+  const settingRegex = /^[ \t]*MewtatorManifest[ \t]*=.*$/im;
+  const sectionRegex = /^[ \t]*\[Chainloader\].*$/im;
+  let updated = `[Chainloader]\r\n${setting}\r\n${contents}`;
+  if (settingRegex.test(contents)) {
+    updated = contents.replace(settingRegex, setting);
+  } else if (sectionRegex.test(contents)) {
+    updated = contents.replace(sectionRegex, (section) => `${section}\r\n${setting}`);
+  }
+  if (updated !== contents) {
+    await fsp.writeFile(configPath, updated, { encoding: "latin1" });
+  }
+}
+
+//Mewjector only scans the top level of the "mods" folder, so list the DLLs inside the enabled mod folders for it
+async function writeMewjectorManifest(gamePath, loadOrder) {
+  if (!(await statCheckAsync(gamePath, MEWJECTOR_CONFIG_FILE))) return; //Mewjector is not installed
+  const dlls = [];
+  for (const mod of loadOrder.filter((entry) => entry.enabled)) {
+    const files = await getAllFiles(path.join(gamePath, MOD_PATH, mod.id));
+    dlls.push(
+      ...files.filter((file) => MEWJECTOR_MOD_EXTS.includes(path.extname(file).toLowerCase())),
+    );
+  }
+  const tooLong = dlls.filter((file) => file.length > MEWJECTOR_MAX_PATH);
+  if (tooLong.length > 0) {
+    log("warn", `[${GAME_ID}] DLL paths too long for Mewjector to load: ${tooLong.join(", ")}`);
+  }
+  await fsp.writeFile(
+    path.join(gamePath, MEWJECTOR_MANIFEST_FILE),
+    dlls.map((file) => `${file}\r\n`).join(""),
+    { encoding: "utf8" },
+  );
+  await setMewjectorConfig(path.join(gamePath, MEWJECTOR_CONFIG_FILE));
+}
+
+//A deploy, a purge and a load order change can overlap, so run their changes one after the other
+let mewjectorQueue = Promise.resolve();
+function queueMewjector(api, task) {
+  mewjectorQueue = mewjectorQueue
+    .then(() => task(getDiscoveryPath(api)))
+    .catch((err) =>
+      api.showErrorNotification("Failed to update the list of DLL mods for Mewjector", err, {
+        allowReport: false,
+      }),
+    );
+  return mewjectorQueue;
+}
+
 //Write load order to files
 async function serializeLoadOrder(context, loadOrder) {
   //* don't write if all profiles are being updated
@@ -1160,7 +1216,9 @@ async function serializeLoadOrder(context, loadOrder) {
 
   //write to modlist.txt file
   let loadOrderOutput = loadOrderMapped.join("\n");
-  return fsp.writeFile(loadOrderPath, loadOrderOutput, { encoding: "utf8" });
+  await fsp.writeFile(loadOrderPath, loadOrderOutput, { encoding: "utf8" });
+  //after modlist.txt, so a deploy running at the same time can't put the old order back
+  await queueMewjector(context.api, (gamePath) => writeMewjectorManifest(gamePath, loadOrder));
 }
 
 // MAIN FUNCTIONS ///////////////////////////////////////////////////////////////
@@ -1384,6 +1442,9 @@ function applyGame(context, gameSpec) {
         shell: true,
         detach: true,
         defaultPrimary: true,
+        //Tools don't inherit the game's environment. Without the app id, the game asks Steam to start it
+        //again and crashes on exit, which can leave a dead process that Vortex sees as the running game.
+        environment: { SteamAPPId: STEAMAPP_ID },
         //parameters: PARAMETERS,
       }, //*/
       {
@@ -1776,6 +1837,19 @@ function main(context) {
       if (hasLoader) {
         deployNotify(api);
       }
+      //a deploy can add or remove DLLs, or reset chainloader.ini, without changing the load order
+      try {
+        const loadOrder = await deserializeLoadOrder({ api });
+        await queueMewjector(api, (gamePath) => writeMewjectorManifest(gamePath, loadOrder));
+      } catch (err) {
+        log("warn", `[${GAME_ID}] could not read the load order for Mewjector`, err);
+      }
+    });
+    api.onAsync("did-purge", async (profileId) => {
+      if (selectors.profileById(api.getState(), profileId)?.gameId !== GAME_ID) return;
+      await queueMewjector(api, (gamePath) =>
+        fsp.rm(path.join(gamePath, MEWJECTOR_MANIFEST_FILE), { force: true }),
+      );
     });
     //detect mod update (to maintain LO position)
     //fileId is the version being updated TO, and is what tells the new version apart from
