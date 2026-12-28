@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.10] - 2026-12-24
+
+- Fixed: Game, mod, and mod loader paths now point into the "How to Fish" folder where the game executable is located.
+
 ## [1.1.9] - 2026-12-19
 
 - Fixed: MelonLoader 0.7.4 and newer is now recognized and installed correctly.

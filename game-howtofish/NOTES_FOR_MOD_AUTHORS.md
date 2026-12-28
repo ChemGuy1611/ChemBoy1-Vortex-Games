@@ -11,13 +11,13 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | BepInEx (mod loader) | a `winhttp.dll` file | the game folder |
 | MelonLoader (mod loader) | a `winhttp.dll` or `version.dll` file | the game folder |
 | Root / Game Folder Mods | a `How to Fish_Data` folder | the game folder |
-| BepInEx Configuration Manager | a `configurationmanager.dll` file | `BepInEx` |
-| MelonLoader Preferences Manager | a `melonprefmanager.mono.dll` file | `Mods` |
-| Assembly Replacement Mods | a `Assembly-CSharp.dll` file | `How to Fish_Data\Managed` |
-| BepInEx Plugin Mods | a `.dll` file built for BepInEx | `BepInEx\plugins\<ModName>` |
-| MelonLoader Mods | a `.dll` file built for MelonLoader | `Mods\<ModName>` |
-| Asset Replacement Mods | a `.assets`, `.resource` or `.ress` file | `How to Fish_Data` |
-| Fallback Installer | anything not matched above | the game folder |
+| BepInEx Configuration Manager | a `configurationmanager.dll` file | `How to Fish\BepInEx` |
+| MelonLoader Preferences Manager | a `melonprefmanager.mono.dll` file | `How to Fish\Mods` |
+| Assembly Replacement Mods | a `Assembly-CSharp.dll` file | `How to Fish\How to Fish_Data\Managed` |
+| BepInEx Plugin Mods | a `.dll` file built for BepInEx | `How to Fish\BepInEx\plugins\<ModName>` |
+| MelonLoader Mods | a `.dll` file built for MelonLoader | `How to Fish\Mods\<ModName>` |
+| Asset Replacement Mods | a `.assets`, `.resource` or `.ress` file | `How to Fish\How to Fish_Data` |
+| Fallback Installer | anything not matched above | `How to Fish` |
 
 Paths are relative to the game's install folder.
 
@@ -80,7 +80,7 @@ This installer handles the BepInEx Configuration Manager plugin, not mods for it
 - Recognised by a file named `configurationmanager.dll` in the archive.
 - Requires the file `configurationmanager.dll` together with a `plugins` folder.
 
-Installs to: `BepInEx`
+Installs to: `How to Fish\BepInEx`
 
 **Common mistakes:**
 
@@ -94,7 +94,7 @@ This installer handles the MelonLoader Preferences Manager, not mods for it. It 
 
 - Recognised by a file named `melonprefmanager.mono.dll` in the archive.
 
-Installs to: `Mods`
+Installs to: `How to Fish\Mods`
 
 **Common mistakes:**
 
@@ -108,7 +108,7 @@ Mods that replace a compiled game assembly outright. These overwrite core game f
 
 - Recognised by any file named `Assembly-CSharp.dll` or `Assembly-CSharp-firstpass.dll`.
 
-Installs to: `How to Fish_Data\Managed`
+Installs to: `How to Fish\How to Fish_Data\Managed`
 
 **Common mistakes:**
 
@@ -128,10 +128,10 @@ MyPlugin.zip
 
 - Recognised by any `.dll` file that references BepInEx.
 - A loose DLL is put in a folder of its own, named after its folder in the archive or else after the DLL, so files from different mods cannot overwrite each other.
-- A preloader patcher (a DLL that references `BepInEx.Preloader.Core.Patching`) goes to `BepInEx\patchers\<ModName>` instead.
-- An archive that already has a `plugins`, `patchers` or `config` folder keeps that layout and installs to `BepInEx`.
+- A preloader patcher (a DLL that references `BepInEx.Preloader.Core.Patching`) goes to `How to Fish\BepInEx\patchers\<ModName>` instead.
+- An archive that already has a `plugins`, `patchers` or `config` folder keeps that layout and installs to `How to Fish\BepInEx`.
 
-Installs to: `BepInEx\plugins\<ModName>`
+Installs to: `How to Fish\BepInEx\plugins\<ModName>`
 
 **Common mistakes:**
 
@@ -152,11 +152,11 @@ MyMelonMod.zip
 - Recognised by any `.dll` file that references MelonLoader.
 - A loose DLL is put in a folder of its own, named after its folder in the archive or else after the DLL, so files from different mods cannot overwrite each other.
 - MelonLoader only loads a mod in its own folder when that folder holds a `manifest.json`, so Vortex writes one when the archive has none.
-- A MelonLoader plugin (a DLL that references `MelonPlugin`) goes to `Plugins\<ModName>` instead.
-- An archive that already has a `mods`, `plugins`, `userdata` or `userlibs` folder keeps that layout and installs to the game folder.
+- A MelonLoader plugin (a DLL that references `MelonPlugin`) goes to `How to Fish\Plugins\<ModName>` instead.
+- An archive that already has a `mods`, `plugins`, `userdata` or `userlibs` folder keeps that layout and installs to `How to Fish`.
 - An archive whose DLLs reference neither loader installs to the game folder, and Vortex shows a notification asking the user to check the mod page.
 
-Installs to: `Mods\<ModName>`
+Installs to: `How to Fish\Mods\<ModName>`
 
 **Common mistakes:**
 
@@ -171,7 +171,7 @@ Mods that replace packed Unity asset files, deployed into the game's data folder
 
 - Recognised by any file with the `.assets`, `.resource` or `.ress` extensions.
 
-Installs to: `How to Fish_Data`
+Installs to: `How to Fish\How to Fish_Data`
 
 **Common mistakes:**
 
@@ -188,7 +188,7 @@ The catch-all. Any archive that matched none of the installers above lands here 
 - Reaching this installer usually means the archive was not laid out in a way Vortex recognised.
 - Vortex shows the user a notification when a mod installs through the fallback.
 
-Installs to: the game folder
+Installs to: `How to Fish`
 
 **Common mistakes:**
 

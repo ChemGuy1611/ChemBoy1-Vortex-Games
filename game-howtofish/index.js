@@ -2,8 +2,8 @@
 Name: How to Fish Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.1.9
-Date: 2026-12-19
+Version: 1.1.10
+Date: 2026-12-24
 Notes:
 -
 //////////////////////////////////////////*/
@@ -66,12 +66,13 @@ const GAME_NAME = "How to Fish";
 const GAME_NAME_SHORT = "How to Fish";
 const GAME_STRING = "How to Fish"; //string for exe and data folder (seem to always match)
 const GAME_STRING_ALT = GAME_STRING; //CHANGE THIS IF IT DOESN'T MATCH
-const EXEC = `${GAME_STRING}.exe`;
+const GAME_FOLDER = "How to Fish"; //top-level folder in the install that holds the exe, data folder and mod loaders
+const EXEC = path.join(GAME_FOLDER, `${GAME_STRING}.exe`);
 const EXEC_EGS = EXEC;
 const EXEC_GOG = EXEC;
 const EXEC_DEMO = EXEC;
 const EXEC_XBOX = "gamelaunchhelper.exe";
-const EXEC_ALT = `${GAME_STRING_ALT}.exe`;
+const EXEC_ALT = path.join(GAME_FOLDER, `${GAME_STRING_ALT}.exe`);
 const PCGAMINGWIKI_URL = "https://www.pcgamingwiki.com/wiki/How_to_Fish";
 const STEAMDB_URL = `https://steamdb.info/app/${STEAMAPP_ID}/`;
 const EXTENSION_URL = "https://www.nexusmods.com/site/mods/2211"; //Nexus link to this extension. Used for links
@@ -97,10 +98,10 @@ const debug = false; //toggle for debug mode
 const exeHasGameVersion = false; //toggle: true if the game devs stamp the real game version (not just the Unity player version) into the exe ProductVersion
 
 const DATA_FOLDER_DEFAULT = `${GAME_STRING}_Data`;
-let DATA_FOLDER = DATA_FOLDER_DEFAULT;
+let DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_DEFAULT);
 const ALT_VERSION = "alt"; //Epic/GOG/demo exe - the Xbox build sets GAME_VERSION to "xbox" itself
 const DATA_FOLDER_ALT = `${GAME_STRING_ALT}_Data`; //don't always match
-const ROOT_FOLDERS = [DATA_FOLDER, DATA_FOLDER_ALT];
+const ROOT_FOLDERS = [DATA_FOLDER_DEFAULT, DATA_FOLDER_ALT];
 const VERSION_FILE = path.join("Version.info"); // LIKELY to change - usually .txt or .info file, i.e. Version.info. app.info typically does NOT contain version number
 let VERSION_FILE_PATH = path.join(DATA_FOLDER, VERSION_FILE);
 const hasVersionFile = false; //set to true if there is a Version.info file that contains the game version number
@@ -236,7 +237,7 @@ const ROOT_NAME = "Root Folder";
 
 const ASSEMBLY_ID = `${GAME_ID}-assemblydll`;
 const ASSEMBLY_NAME = "Assembly DLL Mod";
-let ASSEMBLY_PATH = ".";
+let ASSEMBLY_PATH = GAME_FOLDER;
 let ASSEMBLY_FILES = ["GameAssembly.dll"];
 if (BEPINEX_BUILD === "mono") {
   ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
@@ -253,48 +254,48 @@ const PACKAGE_META_FILES = ["manifest.json", "icon.png"]; //Thunderstore package
 
 const BEPINEX_MOD_ID = `${GAME_ID}-bepinexmod`;
 const BEPINEX_MOD_NAME = "BepInEx Mod";
-const BEPINEX_MOD_PATH = BEPINEX_FOLDER;
+const BEPINEX_MOD_PATH = path.join(GAME_FOLDER, BEPINEX_FOLDER);
 const BEPINEX_MOD_FOLDERS = ["plugins", "patchers", "config"];
 
 const MELON_MOD_ID = `${GAME_ID}-melonmod`;
 const MELON_MOD_NAME = "MelonLoader Mod";
-const MELON_MOD_PATH = ".";
+const MELON_MOD_PATH = GAME_FOLDER;
 const MELON_MOD_FOLDERS = ["mods", "plugins", "userdata", "userlibs"];
 
 const BEPINEX_PLUGINS_ID = `${GAME_ID}-bepinex-plugins`;
 const BEPINEX_PLUGINS_NAME = "BepInEx Plugins";
 const BEPINEX_PLUGINS_FOLDER = "plugins";
-const BEPINEX_PLUGINS_PATH = path.join(BEPINEX_FOLDER, BEPINEX_PLUGINS_FOLDER);
+const BEPINEX_PLUGINS_PATH = path.join(BEPINEX_MOD_PATH, BEPINEX_PLUGINS_FOLDER);
 
 const BEPINEX_PATCHERS_ID = `${GAME_ID}-bepinex-patchers`;
 const BEPINEX_PATCHERS_NAME = "BepInEx Patchers";
 const BEPINEX_PATCHERS_FOLDER = "patchers";
-const BEPINEX_PATCHERS_PATH = path.join(BEPINEX_FOLDER, BEPINEX_PATCHERS_FOLDER);
+const BEPINEX_PATCHERS_PATH = path.join(BEPINEX_MOD_PATH, BEPINEX_PATCHERS_FOLDER);
 
 const BEPINEX_CONFIG_ID = `${GAME_ID}-bepinex-config`;
 const BEPINEX_CONFIG_NAME = "BepInEx Config";
 const BEPINEX_CONFIG_FOLDER = "config";
-const BEPINEX_CONFIG_PATH = path.join(BEPINEX_FOLDER, BEPINEX_CONFIG_FOLDER);
+const BEPINEX_CONFIG_PATH = path.join(BEPINEX_MOD_PATH, BEPINEX_CONFIG_FOLDER);
 
 const MELON_MODS_ID = `${GAME_ID}-melonloader-mods`;
 const MELON_MODS_NAME = "MelonLoader Mods";
 const MELON_MODS_FOLDER = "Mods";
-const MELON_MODS_PATH = MELON_MODS_FOLDER;
+const MELON_MODS_PATH = path.join(GAME_FOLDER, MELON_MODS_FOLDER);
 
 const MELON_PLUGINS_ID = `${GAME_ID}-melonloader-plugins`;
 const MELON_PLUGINS_NAME = "MelonLoader Plugins";
 const MELON_PLUGINS_FOLDER = "Plugins";
-const MELON_PLUGINS_PATH = MELON_PLUGINS_FOLDER;
+const MELON_PLUGINS_PATH = path.join(GAME_FOLDER, MELON_PLUGINS_FOLDER);
 
 const MELON_CONFIG_ID = `${GAME_ID}-melonloader-config`;
 const MELON_CONFIG_NAME = "MelonLoader Config";
 const MELON_CONFIG_FOLDER = "UserData";
-const MELON_CONFIG_PATH = MELON_CONFIG_FOLDER;
+const MELON_CONFIG_PATH = path.join(GAME_FOLDER, MELON_CONFIG_FOLDER);
 
 const MELON_USERLIB_ID = `${GAME_ID}-melonloader-userlibs`;
 const MELON_USERLIB_NAME = "MelonLoader UserLibs";
 const MELON_USERLIB_FOLDER = "UserLibs";
-const MELON_USERLIB_PATH = MELON_USERLIB_FOLDER;
+const MELON_USERLIB_PATH = path.join(GAME_FOLDER, MELON_USERLIB_FOLDER);
 
 const BEPCFGMAN_ID = `${GAME_ID}-bepcfgman`;
 const BEPCFGMAN_NAME = "BepInExConfigManager";
@@ -446,9 +447,9 @@ const MEL_CONFIG_FILE = "Loader.cfg";
 const MEL_CONFIG_FILEPATH = path.join(MELON_CONFIG_PATH, MEL_CONFIG_FILE);
 
 const BEP_LOG_FILE = "LogOutput.log";
-const BEP_LOG_FILEPATH = path.join(BEPINEX_FOLDER, BEP_LOG_FILE);
+const BEP_LOG_FILEPATH = path.join(BEPINEX_MOD_PATH, BEP_LOG_FILE);
 const MEL_LOG_FILE = "Latest.log";
-const MEL_LOG_FILEPATH = path.join(MELON_FOLDER, MEL_LOG_FILE);
+const MEL_LOG_FILEPATH = path.join(GAME_FOLDER, MELON_FOLDER, MEL_LOG_FILE);
 
 //custom mods (that change directory based on loader)
 const CUSTOM_ID = `${GAME_ID}-custommod`;
@@ -469,7 +470,7 @@ const CUSTOM_DEPLOYFILE_MELON = path.join(CUSTOM_PATH_MELON, DEPLOY_FILE);
 //Save Editor
 const SAVEEDITOR_ID = `${GAME_ID}-saveeditor`;
 const SAVEEDITOR_NAME = "Save Editor";
-const SAVEEDITOR_EXEC = "XXX.exe";
+const SAVEEDITOR_EXEC = path.join(GAME_FOLDER, "XXX.exe");
 
 //Custom mod loader
 const CUSTOMLOADER_ID = `${GAME_ID}-customloader`;
@@ -482,16 +483,16 @@ const CUSTOMLOADER_FOLDER = "XXX";
 const CUSTOMLOADER_PAGE_NO = 0;
 const CUSTOMLOADER_FILE_NO = 0;
 const CUSTOMLOADER_DOMAIN = GAME_ID;
-const CUSTOMLOADER_FILES_ARRAY = ["winhttp.dll", CUSTOMLOADER_MARKER_PATH];
+const CUSTOMLOADER_FILES_ARRAY = [path.join(GAME_FOLDER, "winhttp.dll"), CUSTOMLOADER_MARKER_PATH];
 
 const CUSTOMLOADER_MOD_ID = `${GAME_ID}-customloadermod`;
 const CUSTOMLOADER_MOD_NAME = "XXX Mod";
-const CUSTOMLOADER_MOD_PATH = ".";
+const CUSTOMLOADER_MOD_PATH = GAME_FOLDER;
 const CUSTOMLOADER_MOD_FOLDERS = ["mods"];
 
 const CUSTOMLOADER_PLUGIN_ID = `${GAME_ID}-customloaderplugin`;
 const CUSTOMLOADER_PLUGIN_NAME = "XXX Plugin";
-const CUSTOMLOADER_PLUGIN_PATH = path.join("XXX");
+const CUSTOMLOADER_PLUGIN_PATH = path.join(GAME_FOLDER, "XXX");
 const CUSTOMLOADER_PLUGIN_FOLDERS = ["XXX"];
 const CUSTOM_PLUGIN_STRING = "XXX"; //string to ID Custom plugin file
 
@@ -507,7 +508,7 @@ const TEXTURES_PATH = path.join(BEPINEX_PLUGINS_PATH, TEXTURES_FOLDER);
 const TEXTURES_EXTS = [".png"];
 const TEXTURES_STRING = "XXX"; //file name prefix of the game's textures (lowercased)
 
-const MOD_PATH_DEFAULT = ".";
+const MOD_PATH_DEFAULT = GAME_FOLDER;
 let REQ_FILE = EXEC;
 if (multiExe) {
   REQ_FILE = path.join(ASSEMBLY_PATH, ASSEMBLY_FILES[0]);
@@ -659,19 +660,19 @@ const spec = {
       id: ROOT_ID,
       name: ROOT_NAME,
       priority: "high",
-      targetPath: "{gamePath}",
+      targetPath: path.join("{gamePath}", GAME_FOLDER),
     },
     {
       id: BEPINEX_ID,
       name: BEPINEX_NAME,
       priority: "low",
-      targetPath: "{gamePath}",
+      targetPath: path.join("{gamePath}", GAME_FOLDER),
     },
     {
       id: MELON_ID,
       name: MELON_NAME,
       priority: "low",
-      targetPath: "{gamePath}",
+      targetPath: path.join("{gamePath}", GAME_FOLDER),
     },
   ],
   discovery: {
@@ -737,8 +738,8 @@ if (customLoaderInstaller) {
     id: CUSTOMLOADER_ID,
     name: `${CUSTOMLOADER_NAME} Installer`,
     logo: `customloader.png`,
-    executable: () => path.join(CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC),
-    requiredFiles: [path.join(CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC)],
+    executable: () => path.join(GAME_FOLDER, CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC),
+    requiredFiles: [path.join(GAME_FOLDER, CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC)],
     detach: true,
     relative: true,
     exclusive: true,
@@ -863,7 +864,7 @@ function getExecutable(discoveryPath) {
   }
   if (hasXbox && statCheckSync(discoveryPath, EXEC_XBOX)) {
     GAME_VERSION = "xbox";
-    DATA_FOLDER = DATA_FOLDER_ALT;
+    DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_ALT);
     ASSETS_PATH = path.join(DATA_FOLDER, "Managed");
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
@@ -875,7 +876,7 @@ function getExecutable(discoveryPath) {
   if (multiExe && statCheckSync(discoveryPath, EXEC_ALT)) {
     // Epic/GOG/Demo
     GAME_VERSION = ALT_VERSION;
-    DATA_FOLDER = DATA_FOLDER_ALT;
+    DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_ALT);
     ASSETS_PATH = path.join(DATA_FOLDER, "Managed");
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
@@ -890,7 +891,7 @@ function getExecutable(discoveryPath) {
 async function setGameVersion(gamePath) {
   if (hasXbox && (await statCheckAsync(gamePath, EXEC_XBOX))) {
     GAME_VERSION = "xbox";
-    DATA_FOLDER = DATA_FOLDER_ALT;
+    DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_ALT);
     ASSETS_PATH = path.join(DATA_FOLDER, "Managed");
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
@@ -902,7 +903,7 @@ async function setGameVersion(gamePath) {
   if (multiExe && (await statCheckAsync(gamePath, EXEC_ALT))) {
     // Epic/GOG
     GAME_VERSION = ALT_VERSION;
-    DATA_FOLDER = DATA_FOLDER_ALT;
+    DATA_FOLDER = path.join(GAME_FOLDER, DATA_FOLDER_ALT);
     ASSETS_PATH = path.join(DATA_FOLDER, "Managed");
     if (BEPINEX_BUILD === "mono") {
       ASSEMBLY_PATH = path.join(DATA_FOLDER, "Managed");
@@ -2977,7 +2978,7 @@ function applyGame(context, gameSpec) {
             : _a.path)
         );
       },
-      (game) => pathPattern(context.api, game, path.join("{gamePath}")),
+      (game) => pathPattern(context.api, game, path.join("{gamePath}", GAME_FOLDER)),
       () => Promise.resolve(false),
       { name: CUSTOMLOADER_NAME },
     ); //*/
@@ -3976,7 +3977,7 @@ async function downloadCustom(api, gameSpec, check = true) {
         /*
         try {
           GAME_PATH = getDiscoveryPath(api);
-          const executable = path.join(GAME_PATH, CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC);
+          const executable = path.join(GAME_PATH, GAME_FOLDER, CUSTOMLOADER_FOLDER, CUSTOMLOADER_EXEC);
           api.runExecutable(executable, [], { suggestDeploy: false });
         } catch (err) {
           api.showErrorNotification(`Failed to run ${MOD_NAME} installer. You must run it manually.`, err, { allowReport: false });

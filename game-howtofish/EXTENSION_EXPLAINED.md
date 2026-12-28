@@ -13,10 +13,10 @@
 | Property | Value |
 | --- | --- |
 | Game ID | `howtofish` |
-| Executable | `How to Fish.exe` |
+| Executable | `How to Fish/How to Fish.exe` |
 | Executable (Xbox) | `gamelaunchhelper.exe` |
-| Executable (GOG) | `How to Fish.exe` |
-| Executable (Demo) | `How to Fish.exe` |
+| Executable (GOG) | `How to Fish/How to Fish.exe` |
+| Executable (Demo) | `How to Fish/How to Fish.exe` |
 | Extension Page | [https://www.nexusmods.com/site/mods/2211](https://www.nexusmods.com/site/mods/2211) |
 | PCGamingWiki | [https://www.pcgamingwiki.com/wiki/How_to_Fish](https://www.pcgamingwiki.com/wiki/How_to_Fish) |
 
@@ -59,22 +59,22 @@ Mod types define where each category of mod gets deployed:
 
 | Name | ID | Priority | Target Path |
 | --- | --- | --- | --- |
-| BepInEx Mod | `howtofish-bepinexmod` | high | `{gamePath}/BepInEx` |
-| MelonLoader Mod | `howtofish-melonmod` | high | `{gamePath}/.` |
-| BepInEx Plugins | `howtofish-bepinex-plugins` | high | `{gamePath}/BepInEx/plugins` |
-| BepInEx Patchers | `howtofish-bepinex-patchers` | high | `{gamePath}/BepInEx/patchers` |
-| BepInEx Config | `howtofish-bepinex-config` | high | `{gamePath}/BepInEx/config` |
-| MelonLoader Mods | `howtofish-melonloader-mods` | high | `{gamePath}/Mods` |
-| MelonLoader Plugins | `howtofish-melonloader-plugins` | high | `{gamePath}/Plugins` |
-| MelonLoader Config | `howtofish-melonloader-config` | high | `{gamePath}/UserData` |
-| MelonLoader UserLibs | `howtofish-melonloader-userlibs` | high | `{gamePath}/UserLibs` |
-| BepInExConfigManager | `howtofish-bepcfgman` | high | `{gamePath}/BepInEx` |
-| MelonPreferencesManager | `howtofish-melonprefman` | high | `{gamePath}/Mods` |
-| Root Folder | `howtofish-root` | high | `{gamePath}` |
-| BepInEx Injector | `howtofish-bepinex` | low | `{gamePath}` |
-| MelonLoader | `howtofish-melonloader` | low | `{gamePath}` |
-| Assembly DLL Mod | `howtofish-assemblydll` | 60 | `{gamePath}/How to Fish_Data/Managed` |
-| Assets/Resources File | `howtofish-assets` | 62 | `{gamePath}/How to Fish_Data` |
+| BepInEx Mod | `howtofish-bepinexmod` | high | `{gamePath}/How to Fish/BepInEx` |
+| MelonLoader Mod | `howtofish-melonmod` | high | `{gamePath}/How to Fish` |
+| BepInEx Plugins | `howtofish-bepinex-plugins` | high | `{gamePath}/How to Fish/BepInEx/plugins` |
+| BepInEx Patchers | `howtofish-bepinex-patchers` | high | `{gamePath}/How to Fish/BepInEx/patchers` |
+| BepInEx Config | `howtofish-bepinex-config` | high | `{gamePath}/How to Fish/BepInEx/config` |
+| MelonLoader Mods | `howtofish-melonloader-mods` | high | `{gamePath}/How to Fish/Mods` |
+| MelonLoader Plugins | `howtofish-melonloader-plugins` | high | `{gamePath}/How to Fish/Plugins` |
+| MelonLoader Config | `howtofish-melonloader-config` | high | `{gamePath}/How to Fish/UserData` |
+| MelonLoader UserLibs | `howtofish-melonloader-userlibs` | high | `{gamePath}/How to Fish/UserLibs` |
+| BepInExConfigManager | `howtofish-bepcfgman` | high | `{gamePath}/How to Fish/BepInEx` |
+| MelonPreferencesManager | `howtofish-melonprefman` | high | `{gamePath}/How to Fish/Mods` |
+| Root Folder | `howtofish-root` | high | `{gamePath}/How to Fish` |
+| BepInEx Injector | `howtofish-bepinex` | low | `{gamePath}/How to Fish` |
+| MelonLoader | `howtofish-melonloader` | low | `{gamePath}/How to Fish` |
+| Assembly DLL Mod | `howtofish-assemblydll` | 60 | `{gamePath}/How to Fish/How to Fish_Data/Managed` |
+| Assets/Resources File | `howtofish-assets` | 62 | `{gamePath}/How to Fish/How to Fish_Data` |
 
 ## Mod Installers
 
@@ -96,7 +96,7 @@ Installers run in priority order (lower number = tested first). The first instal
 
 These tools appear in Vortex's Tools panel when this game is active:
 
-- **Custom Launch** (`How to Fish.exe`)
+- **Custom Launch** (`How to Fish/How to Fish.exe`)
 
 ## Toolbar Actions
 
