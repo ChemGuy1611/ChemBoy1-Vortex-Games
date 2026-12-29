@@ -5,7 +5,7 @@
   "modId": 2627,
   "name": "Game: Red Dead Redemption 2 and RedM",
   "author": "ChemBoy1",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Vortex support for Red Dead Redemption 2 and RedM",
   "contributes": {
     "games": {

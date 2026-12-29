@@ -2,8 +2,8 @@
 Name: Red Dead Redemption 2 Vortex Extension
 Structure: Basic Game
 Author: ChemBoy1
-Version: 1.7.0
-Date: 2026-12-18
+Version: 1.8.0
+Date: 2026-12-28
 Notes:
 - RedM (multiplayer client) registered as a separate game
 ///////////////////////////////////////////*/
@@ -311,6 +311,12 @@ const PARAMETERS = PARAMETERS_STRING === "" ? [] : [PARAMETERS_STRING];
 //Written after every deploy that leaves mod files in place, removed after a purge - so Online is only blocked while mods are deployed.
 const COMMANDLINE_FILE = "commandline.txt";
 const COMMANDLINE_ARGS = PARAMETERS; //one argument per line; lines the user wrote themselves are never touched
+//Settings > Mods toggle. While off, the extension leaves commandline.txt alone completely.
+const SET_OFFLINE_MODE_ENABLED = `SET_${GAME_ID.toUpperCase()}_OFFLINE_MODE_ENABLED`;
+function setOfflineModeEnabled(value) {
+  return { type: SET_OFFLINE_MODE_ENABLED, payload: value };
+}
+setOfflineModeEnabled.toString = () => SET_OFFLINE_MODE_ENABLED;
 
 let MODTYPE_FOLDERS = [BINARIES_PATH, DOTNET_PATH];
 if (needsModInstaller) MODTYPE_FOLDERS.push(MOD_PATH);
@@ -608,10 +614,31 @@ async function setCommandLineArgs(gamePath, enable) {
   await fsp.writeFile(filePath, newLines.join("\r\n") + "\r\n", "utf8");
 }
 
+//User setting: may the extension write its launch arguments to commandline.txt?
+function isOfflineModeEnabled(state) {
+  return state?.settings?.[GAME_ID]?.offlineModeEnabled ?? true;
+}
+
+//True when the game's last active profile has any mod enabled
+function hasEnabledMods(state) {
+  const profile = selectors.profileById(state, selectors.lastActiveProfileForGame(state, GAME_ID));
+  return Object.values(profile?.modState ?? {}).some((mod) => mod?.enabled);
+}
+
+//Apply a change of the user setting right away: off removes the arguments, on adds them back if mods are in use
+async function applyOfflineModeSetting(api, enabled) {
+  try {
+    await setCommandLineArgs(getDiscoveryPath(api), enabled && hasEnabledMods(api.getState()));
+  } catch (err) {
+    api.showErrorNotification(`Failed to update ${COMMANDLINE_FILE}`, err, { allowReport: false });
+  }
+}
+
 //Keep the launch arguments in commandline.txt only while mod files are deployed
 async function syncCommandLineArgs(api, profileId, deployment) {
   const state = api.getState();
   if (selectors.profileById(state, profileId)?.gameId !== GAME_ID) return;
+  if (!isOfflineModeEnabled(state)) return;
   const gamePath = state.settings.gameMode.discovered?.[GAME_ID]?.path;
   const hasDeployedFiles =
     deployment !== undefined &&
@@ -2965,8 +2992,7 @@ async function setup(discovery, api, gameSpec) {
   }
   if (rdr2modsBrowser && !(await isModLoaderInstalled(api))) modLoaderNotify(api);
   //mods enabled but no deploy yet since this check was added - make sure the game starts offline anyway (a purge removes it again)
-  const profile = selectors.profileById(state, selectors.lastActiveProfileForGame(state, GAME_ID));
-  if (Object.values(profile?.modState ?? {}).some((mod) => mod?.enabled)) {
+  if (isOfflineModeEnabled(state) && hasEnabledMods(state)) {
     await setCommandLineArgs(GAME_PATH, true).catch((err) =>
       log("warn", `[${GAME_ID}] Could not update ${COMMANDLINE_FILE}: ${err}`),
     );
@@ -3144,6 +3170,24 @@ function applyGame(context, gameSpec) {
       props: () => ({ api: context.api }),
     });
   }
+
+  //register the user settings
+  context.registerReducer(["settings", GAME_ID], {
+    reducers: {
+      [setOfflineModeEnabled.toString()]: (state, payload) => ({
+        ...state,
+        offlineModeEnabled: payload,
+      }),
+    },
+    defaults: { offlineModeEnabled: true },
+  });
+  context.registerSettings(
+    "Mods",
+    GameSettings,
+    () => ({ api: context.api }),
+    () => selectors.activeGameId(context.api.getState()) === GAME_ID,
+    150,
+  );
 
   //register actions
   context.registerAction(
@@ -4346,6 +4390,41 @@ function AsiConfigGroup({ group, onOpen }) {
             },
             "Open",
           ),
+        ),
+      ),
+    ),
+  );
+}
+
+//Settings > Mods section for this game
+function GameSettings({ api }) {
+  const { Toggle, More } = require("vortex-api");
+  const { useSelector, useDispatch } = require("react-redux");
+  const dispatch = useDispatch();
+  const offlineModeEnabled = useSelector(isOfflineModeEnabled);
+  const onToggle = React.useCallback(
+    (checked) => {
+      dispatch(setOfflineModeEnabled(checked));
+      applyOfflineModeSetting(api, checked);
+    },
+    [api, dispatch],
+  );
+  return React.createElement(
+    "form",
+    null,
+    React.createElement(
+      "div",
+      { className: "settings-group" },
+      React.createElement(
+        Toggle,
+        { checked: offlineModeEnabled, onToggle },
+        `Start ${GAME_NAME_SHORT} in offline mode while mods are deployed`,
+        React.createElement(
+          More,
+          { id: `${GAME_ID}-offline-mode-more`, name: "Offline Mode" },
+          `Vortex adds "${PARAMETERS_STRING}" to the game's "${COMMANDLINE_FILE}" file when you deploy mods, and removes it when you purge. ` +
+            `Turn this off if the game has trouble starting. Vortex then removes the argument and no longer changes "${COMMANDLINE_FILE}". ` +
+            "With this off, Red Dead Online stays available while mods are deployed. Playing online with mods can get your account banned.",
         ),
       ),
     ),

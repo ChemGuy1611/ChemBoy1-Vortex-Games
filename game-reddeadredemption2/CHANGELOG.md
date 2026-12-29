@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.8.0] - 2026-12-28
+
+- Added: a setting to stop Vortex from changing the game's "commandline.txt" file (Settings > Mods, "Start RDR2 in offline mode while mods are deployed"). Turn it off if the game has trouble starting. It is on by default.
+
 ## [1.7.0] - 2026-12-18
 
 - Added: RedM, the multiplayer client, as a second game. It installs the RedM version of visual mods (the "citizen" folder in Visual Redemption, NLR, VESTIGIA and others) into RedM's own folder. Mods without RedM files are refused, with the reason. RedM also gets a "Custom Launch" tool.
