@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.2.0] - 2026-12-30
+
+- Added: installer and mod type for mods packed with top-level Addressables, biomes, Lang or DawnOfWar4 folders, deployed to the game's install folder
+
 ## [1.1.3] - 2026-12-19
 
 - Fixed: MelonLoader 0.7.4 and newer is now recognized and installed correctly.

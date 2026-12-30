@@ -554,6 +554,40 @@ const PROSE = [
       }),
   },
   {
+    // The folder check lives in a helper deriveTrigger does not follow, and the .dll check it does
+    // see is the opposite of a trigger: it turns the archive away.
+    fn: "testGameRoot",
+    game: "game-warhammer40000dawnofwariv",
+    build: () => ({
+      title: "Game Install Folder Mods",
+      quick: "a top-level `Addressables`, `biomes`, `Lang` or `DawnOfWar4` folder",
+      installsTo: 'the main install folder (the one holding "version.txt")',
+      targetIsProse: true,
+      lead:
+        "For mods laid out the same way as the game's main install folder. One archive can use " +
+        "several of these folders at once, such as asset bundles together with the plugin that loads them.",
+      tree: [
+        "MyMod.zip",
+        "├── Addressables",
+        "│   └── MyMod",
+        "│       └── ... catalog and .bundle files",
+        "└── DawnOfWar4",
+        "    └── BepInEx",
+        "        └── plugins",
+        "            └── MyMod.dll",
+      ].join("\n"),
+      rules: [
+        "Recognised by a folder named `Addressables`, `biomes`, `Lang` or `DawnOfWar4` at the top " +
+          "of the archive, or inside a single wrapper folder.",
+        "Everything beside those folders is installed too, with its folder structure kept.",
+      ],
+      pitfalls: [
+        "Keep every `.dll` file and ModKit pack inside one of these folders. If one sits outside " +
+          "them, the archive is handled as a plugin or ModKit pack instead.",
+      ],
+    }),
+  },
+  {
     // The "00XX" folder check is a startsWith/length test that deriveTrigger cannot read, and
     // without it this installer looks identical to the Binaries one.
     fn: "testSpecialPatchMod",

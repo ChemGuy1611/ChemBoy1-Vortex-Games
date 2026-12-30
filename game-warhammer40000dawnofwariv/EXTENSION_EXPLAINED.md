@@ -66,6 +66,7 @@ Mod types define where each category of mod gets deployed:
 | BepInExConfigManager | `warhammer40000dawnofwariv-bepcfgman` | high | `{gamePath}/DawnOfWar4/BepInEx` |
 | Root Folder | `warhammer40000dawnofwariv-root` | high | `{gamePath}/DawnOfWar4` |
 | Addressables Bundle | `warhammer40000dawnofwariv-bundle` | high | `{gamePath}/Addressables/Base` |
+| Game Install Folder | `warhammer40000dawnofwariv-gameroot` | high | `{gamePath}/.` |
 | BepInEx Injector | `warhammer40000dawnofwariv-bepinex` | low | `{gamePath}/DawnOfWar4` |
 | MelonLoader Mod | `warhammer40000dawnofwariv-melonmod` | high | `{gamePath}/DawnOfWar4` |
 | MelonLoader Mods | `warhammer40000dawnofwariv-melonloader-mods` | high | `{gamePath}/DawnOfWar4/Mods` |
@@ -86,13 +87,14 @@ Installers run in priority order (lower number = tested first). The first instal
 | --- | --- |
 | `warhammer40000dawnofwariv-bepinex` | 26 |
 | `warhammer40000dawnofwariv-melonloader` | 27 |
-| `warhammer40000dawnofwariv-root` | 28 |
-| `warhammer40000dawnofwariv-bepcfgman` | 29 |
-| `warhammer40000dawnofwariv-melonprefman` | 30 |
-| `warhammer40000dawnofwariv-assemblydll` | 31 |
-| `warhammer40000dawnofwariv-custommod` | 32 |
-| `warhammer40000dawnofwariv-plugin` | 33 |
-| `warhammer40000dawnofwariv-bundle` | 34 |
+| `warhammer40000dawnofwariv-gameroot` | 28 |
+| `warhammer40000dawnofwariv-root` | 29 |
+| `warhammer40000dawnofwariv-bepcfgman` | 30 |
+| `warhammer40000dawnofwariv-melonprefman` | 31 |
+| `warhammer40000dawnofwariv-assemblydll` | 32 |
+| `warhammer40000dawnofwariv-custommod` | 33 |
+| `warhammer40000dawnofwariv-plugin` | 34 |
+| `warhammer40000dawnofwariv-bundle` | 35 |
 | `warhammer40000dawnofwariv-assets` | 37 |
 | `warhammer40000dawnofwariv-fallback` | 49 |
 

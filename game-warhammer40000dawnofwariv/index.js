@@ -2,8 +2,8 @@
 Name: Warhammer 40,000: Dawn of War IV Vortex Extension
 Structure: Unity BepinEx/MelonLoader/Custom Loader Hybrid
 Author: ChemBoy1
-Version: 1.1.3
-Date: 2026-12-19
+Version: 1.2.0
+Date: 2026-12-30
 Notes:
 -
 //////////////////////////////////////////*/
@@ -548,6 +548,13 @@ const BUNDLE_NAME = "Addressables Bundle";
 const BUNDLE_PATH = path.join("Addressables", "Base");
 const BUNDLE_EXTS = [".bundle"];
 
+//Mods packed to match the install's top-level folder (the one holding version.txt), which can span
+//several of the game's own folders at once
+const GAMEROOT_ID = `${GAME_ID}-gameroot`;
+const GAMEROOT_NAME = "Game Install Folder";
+const GAMEROOT_PATH = ".";
+const GAMEROOT_FOLDERS = ["addressables", "biomes", "lang", GAME_FOLDER.toLowerCase()]; //lowercased
+
 const MOD_PATH_DEFAULT = GAME_FOLDER;
 let REQ_FILE = EXEC;
 if (multiExe) {
@@ -587,6 +594,7 @@ let MODTYPE_FOLDERS = [
   BEPINEX_PLUGINS_PATH,
   BEPINEX_CONFIG_PATH,
   BUNDLE_PATH,
+  GAMEROOT_PATH,
 ];
 if (!isXna) {
   MODTYPE_FOLDERS.push(MELON_PLUGINS_PATH, MELON_MODS_PATH, MELON_CONFIG_PATH, MELON_USERLIB_PATH);
@@ -679,6 +687,12 @@ const spec = {
       name: BUNDLE_NAME,
       priority: "high",
       targetPath: path.join("{gamePath}", BUNDLE_PATH),
+    },
+    {
+      id: GAMEROOT_ID,
+      name: GAMEROOT_NAME,
+      priority: "high",
+      targetPath: path.join("{gamePath}", GAMEROOT_PATH),
     },
     {
       id: BEPINEX_ID,
@@ -1369,6 +1383,91 @@ function installAssembly(files) {
       type: "copy",
       source: file,
       destination: path.join(file.substr(idx)),
+    };
+  });
+  instructions.push(setModTypeInstruction);
+  return Promise.resolve({ instructions });
+}
+
+//Find the archive folder that lines up with the game's install folder. Returns its path prefix ("" for
+//the archive root), or undefined if there is none. Only the archive root and a single wrapper folder
+//count, because plugins can carry folders with the same names (i.e. BepInEx/plugins/<Mod>/lang).
+function getGameRootPrefix(files) {
+  const folders = files
+    .filter((file) => !file.endsWith(path.sep))
+    .map((file) => file.split(path.sep).slice(0, -1));
+  const isRootFolder = (name) =>
+    name !== undefined && GAMEROOT_FOLDERS.includes(name.toLowerCase());
+  //the install folder and the exe folder inside it share a name, so check for a packed install folder first
+  const installFolder = folders.find(
+    ([first, second]) =>
+      first !== undefined &&
+      first.toLowerCase() === GAME_FOLDER.toLowerCase() &&
+      isRootFolder(second),
+  );
+  if (installFolder !== undefined) {
+    return installFolder[0] + path.sep;
+  }
+  if (folders.some(([first]) => isRootFolder(first))) {
+    return "";
+  }
+  const wrapper = folders.find(([, second]) => isRootFolder(second));
+  return wrapper === undefined ? undefined : wrapper[0] + path.sep;
+}
+
+//Installer test for mods packed to match the game's install folder
+function testGameRoot(files, gameId) {
+  const rootPrefix = getGameRootPrefix(files);
+  let supported = gameId === spec.game.id && rootPrefix !== undefined;
+
+  //a plugin or ModKit pack outside the game's folders owns the archive - leave it to its own installer
+  if (
+    supported &&
+    files.some((file) => {
+      const isOutside =
+        !file.startsWith(rootPrefix) ||
+        !GAMEROOT_FOLDERS.includes(file.slice(rootPrefix.length).split(path.sep)[0].toLowerCase());
+      return (
+        isOutside &&
+        (PLUGIN_EXTS.includes(path.extname(file).toLowerCase()) ||
+          path.basename(file).toLowerCase().includes(CUSTOM_STRING))
+      );
+    })
+  ) {
+    supported = false;
+  }
+
+  // Test for a mod installer.
+  if (
+    supported &&
+    files.find(
+      (file) =>
+        path.basename(file).toLowerCase() === "moduleconfig.xml" &&
+        path.basename(path.dirname(file)).toLowerCase() === "fomod",
+    )
+  ) {
+    supported = false;
+  }
+
+  return Promise.resolve({
+    supported,
+    requiredFiles: [],
+  });
+}
+
+//Installer install mods packed to match the game's install folder
+function installGameRoot(files) {
+  const rootPrefix = getGameRootPrefix(files);
+  const setModTypeInstruction = { type: "setmodtype", value: GAMEROOT_ID };
+
+  // Remove directories and anything that isn't in the rootPath.
+  const filtered = files.filter((file) => !file.endsWith(path.sep) && file.startsWith(rootPrefix));
+
+  const instructions = filtered.map((file) => {
+    return {
+      type: "copy",
+      source: file,
+      destination: file.slice(rootPrefix.length),
     };
   });
   instructions.push(setModTypeInstruction);
@@ -3178,20 +3277,22 @@ function applyGame(context, gameSpec) {
     //installing MelonLoader on a game it cannot load would only break the install
     context.registerInstaller(MELON_ID, 27, testMelon, installMelon);
   }
-  context.registerInstaller(ROOT_ID, 28, testRoot, installRoot);
-  context.registerInstaller(BEPCFGMAN_ID, 29, testBepCfgMan, installBepCfgMan);
-  context.registerInstaller(MELONPREFMAN_ID, 30, testMelonPrefMan, installMelonPrefMan);
-  context.registerInstaller(ASSEMBLY_ID, 31, testAssembly, installAssembly);
+  //ahead of every single-folder installer - these archives can hold bundles and plugins side by side
+  context.registerInstaller(GAMEROOT_ID, 28, testGameRoot, installGameRoot);
+  context.registerInstaller(ROOT_ID, 29, testRoot, installRoot);
+  context.registerInstaller(BEPCFGMAN_ID, 30, testBepCfgMan, installBepCfgMan);
+  context.registerInstaller(MELONPREFMAN_ID, 31, testMelonPrefMan, installMelonPrefMan);
+  context.registerInstaller(ASSEMBLY_ID, 32, testAssembly, installAssembly);
   if (hasCustomMods) {
     //ahead of the plugin/assets installers - ModKit packs are identified by their *.modkit.json alone
-    context.registerInstaller(CUSTOM_ID, 32, testCustom, installCustom);
+    context.registerInstaller(CUSTOM_ID, 33, testCustom, installCustom);
   }
-  context.registerInstaller(`${GAME_ID}-plugin`, 33, testPlugin, (files, workingDir) =>
+  context.registerInstaller(`${GAME_ID}-plugin`, 34, testPlugin, (files, workingDir) =>
     installPlugin(context.api, gameSpec, files, workingDir),
   );
-  context.registerInstaller(BUNDLE_ID, 34, testBundle, installBundle);
+  context.registerInstaller(BUNDLE_ID, 35, testBundle, installBundle);
   if (hasTextureReplacer) {
-    context.registerInstaller(TEXTURES_ID, 35, testTextures, installTextures);
+    context.registerInstaller(TEXTURES_ID, 36, testTextures, installTextures);
   }
   if (!isXna) {
     //.assets/.resource/.ress are Unity container formats

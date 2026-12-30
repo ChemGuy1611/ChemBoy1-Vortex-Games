@@ -20,6 +20,32 @@ This installer handles BepInEx, not mods for it. It exists so users can install 
 
 ========================================================================
 
+Game Install Folder Mods:
+
+For mods laid out the same way as the game's main install folder. One archive can use several of these folders at once, such as asset bundles together with the plugin that loads them.
+
+[code]
+MyMod.zip
+├── Addressables
+│   └── MyMod
+│       └── ... catalog and .bundle files
+└── DawnOfWar4
+    └── BepInEx
+        └── plugins
+            └── MyMod.dll
+[/code]
+
+  Requirements:
+    - Recognised by a folder named "Addressables", "biomes", "Lang" or "DawnOfWar4" at the top of the archive, or inside a single wrapper folder.
+    - Everything beside those folders is installed too, with its folder structure kept.
+
+  Installs to: the main install folder (the one holding "version.txt")
+
+  Common mistakes:
+    - Keep every ".dll" file and ModKit pack inside one of these folders. If one sits outside them, the archive is handled as a plugin or ModKit pack instead.
+
+========================================================================
+
 Root / Game Folder Mods:
 
 For mods laid out the same way the files appear inside the game folder. Vortex copies the matched folder and everything under it straight into the game.

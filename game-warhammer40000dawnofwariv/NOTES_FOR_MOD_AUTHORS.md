@@ -9,6 +9,7 @@ Vortex decides what a mod is by looking at the files and folders inside the arch
 | Mod Type | Archive must contain | Installs to |
 | --- | --- | --- |
 | BepInEx (mod loader) | a `BepInEx.Core.dll` file | the game folder |
+| Game Install Folder Mods | a top-level `Addressables`, `biomes`, `Lang` or `DawnOfWar4` folder | the main install folder (the one holding "version.txt") |
 | Root / Game Folder Mods | a `DawnOfWar4_Data` folder | the game folder |
 | BepInEx Configuration Manager | a `configurationmanager.dll` file | `DawnOfWar4\BepInEx` |
 | Assembly Replacement Mods | a `GameAssembly.dll` file | `DawnOfWar4` |
@@ -34,6 +35,32 @@ Installs to: the game folder
 **Common mistakes:**
 
 - If you bundle BepInEx inside your mod archive, Vortex treats the whole download as BepInEx rather than as your mod. Ship the mod alone and list BepInEx as a requirement.
+
+## Game Install Folder Mods
+
+For mods laid out the same way as the game's main install folder. One archive can use several of these folders at once, such as asset bundles together with the plugin that loads them.
+
+```text
+MyMod.zip
+├── Addressables
+│   └── MyMod
+│       └── ... catalog and .bundle files
+└── DawnOfWar4
+    └── BepInEx
+        └── plugins
+            └── MyMod.dll
+```
+
+**Requirements:**
+
+- Recognised by a folder named `Addressables`, `biomes`, `Lang` or `DawnOfWar4` at the top of the archive, or inside a single wrapper folder.
+- Everything beside those folders is installed too, with its folder structure kept.
+
+Installs to: the main install folder (the one holding "version.txt")
+
+**Common mistakes:**
+
+- Keep every `.dll` file and ModKit pack inside one of these folders. If one sits outside them, the archive is handled as a plugin or ModKit pack instead.
 
 ## Root / Game Folder Mods
 
