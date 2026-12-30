@@ -1,5 +1,10 @@
 # Changelog
 
+## Planned Improvements (Not Yet Released)
+
+- Fixed: Launching from Vortex no longer makes the game start twice through Steam. The first copy crashed, and could leave Vortex showing "Can't deploy while the game or a tool is running" after the game was closed.
+- Fixed: DLL mods that install into their own folder inside "mods" (for example Quick Cleanup) are now loaded by Mewjector without needing Mewtator. Only mods enabled in the load order are loaded, in load order.
+
 ## [1.1.2] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.
