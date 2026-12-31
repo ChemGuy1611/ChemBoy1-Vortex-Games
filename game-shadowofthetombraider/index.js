@@ -2,8 +2,8 @@
 Name: Shadow of the Tomb Raider Vortex Extension
 Structure: 3rd-Party Mod Installer
 Author: ChemBoy1
-Version: 1.0.3
-Date: 2026-11-23
+Version: 1.1.0
+Date: 2026-12-30
 ////////////////////////////////////////////*/
 //junk comment to change file size for reupload since Nexus Mods site doesn't like to work
 //Import libraries
@@ -46,8 +46,9 @@ const BINARIES_EXTS = [".dll", ".exe", ".tiger", ".asi", ".addon64"];
 const MANAGERUNIFIED_ID = `${GAME_ID}-trmodmanager`;
 const MANAGERUNIFIED_NAME = "TR Reboot Mod Manager";
 const MANAGERUNIFIED_EXEC = "trreboottools.modmanager.exe";
-const MANAGER_PAGE = 185;
-const MANAGER_FILE = 1483;
+const MANAGER_PAGE = 558;
+const MANAGER_FILE = 2110;
+const MANAGER_PAGE_OLD = 185; //original page, no longer maintained
 
 const MANAGERMOD_ID = `${GAME_ID}-modmanagermod`;
 const MANAGERMOD_NAME = "Mod Manager Mod";
@@ -690,6 +691,79 @@ function setupNotify(api) {
   });
 }
 
+//Check if the only installed Mod Manager is the one from the original, unmaintained page
+function isOldManagerInstalled(api) {
+  const mods = api.getState().persistent.mods[GAME_ID] || {};
+  const pages = Object.values(mods)
+    .filter((mod) => mod?.type === MANAGERUNIFIED_ID)
+    .map((mod) => Number(mod.attributes?.modId));
+  return pages.includes(MANAGER_PAGE_OLD) && !pages.includes(MANAGER_PAGE);
+}
+
+//Notify User that the Mod Manager has moved to a new page
+function oldManagerNotify(api) {
+  const NOTIF_ID = `${GAME_ID}-oldmanager`;
+  if (!isOldManagerInstalled(api)) {
+    api.dismissNotification(NOTIF_ID);
+    return;
+  }
+  const MESSAGE = `New ${MANAGERUNIFIED_NAME} Available`;
+  api.sendNotification({
+    id: NOTIF_ID,
+    type: "warning",
+    message: MESSAGE,
+    allowSuppress: true,
+    actions: [
+      {
+        title: "More",
+        action: (dismiss) => {
+          api.showDialog(
+            "question",
+            MESSAGE,
+            {
+              text:
+                `You have the original version of ${MANAGERUNIFIED_NAME}, which is no longer maintained. Development continues on a new Nexus Mods page.\n` +
+                "\n" +
+                "The author strongly recommends removing mods installed with the old version and installing them again with the new one. To upgrade:\n" +
+                "1. Run the old manager and remove all mods installed in it.\n" +
+                "2. Remove the old manager from your Vortex mod list.\n" +
+                '3. Click "Open Download Page" below and download the new manager with Vortex. Install, enable and deploy it.\n' +
+                "4. Run the new manager and install your mods again.\n" +
+                "\n" +
+                "The new manager requires the .NET 8 Desktop Runtime.\n",
+            },
+            [
+              {
+                label: "Open Download Page",
+                action: () => {
+                  try {
+                    window.api.shell.openUrl(
+                      `https://www.nexusmods.com/${GAME_ID}/mods/${MANAGER_PAGE}?tab=files`,
+                    );
+                  } catch (err) {
+                    api.showErrorNotification("Failed to open the URL", err, {
+                      allowReport: false,
+                    });
+                  }
+                  dismiss();
+                },
+              },
+              { label: "Not Now", action: () => dismiss() },
+              {
+                label: "Never Show Again",
+                action: () => {
+                  api.suppressNotification(NOTIF_ID);
+                  dismiss();
+                },
+              },
+            ],
+          );
+        },
+      },
+    ],
+  });
+}
+
 //Notify User to run ATK after deployment
 function deployNotify(api) {
   const NOTIF_ID = `${GAME_ID}-deploy`;
@@ -806,6 +880,7 @@ async function setup(discovery, api, gameSpec) {
   STAGING_FOLDER = selectors.installPathForGame(state, GAME_ID);
   DOWNLOAD_FOLDER = selectors.downloadPathForGame(state, GAME_ID);
   await downloadModManager(api, gameSpec);
+  oldManagerNotify(api);
   //await downloadSK(api, gameSpec);
   await (gameSpec.modTypes || []).forEach((type, idx, arr) => {
     vfs.ensureDirWritableAsync(pathPattern(api, gameSpec.game, type.targetPath));

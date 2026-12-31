@@ -5,7 +5,7 @@
   "modId": 906,
   "name": "Game: Shadow of the Tomb Raider",
   "author": "ChemBoy1",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Vortex support for Shadow of the Tomb Raider",
   "contributes": {
     "games": {

@@ -5,7 +5,7 @@
   "modId": 905,
   "name": "Game: Rise of the Tomb Raider",
   "author": "ChemBoy1",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Vortex support for Rise of the Tomb Raider",
   "contributes": {
     "games": {

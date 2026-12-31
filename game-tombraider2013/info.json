@@ -5,7 +5,7 @@
   "modId": 893,
   "name": "Game: Tomb Raider (2013)",
   "author": "ChemBoy1",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Vortex support for Tomb Raider (2013)",
   "contributes": {
     "games": {

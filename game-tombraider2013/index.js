@@ -2,8 +2,8 @@
 Name: Tomb Raider (2013) Vortex Extension
 Structure: Basic Game 
 Author: ChemBoy1
-Version: 1.0.3
-Date: 2026-11-23
+Version: 1.1.0
+Date: 2026-12-30
 ////////////////////////////////////////////////*/
 
 //Import libraries
@@ -66,8 +66,9 @@ const TEXMODPACK_EXT = ".tpf";
 const MANAGER_ID = `${GAME_ID}-trmodmanager`;
 const MANAGER_NAME = "TR Reboot Mod Manager";
 const MANAGER_EXEC = "trreboottools.modmanager.exe";
-const MANAGER_PAGE = 112;
-const MANAGER_FILE = 209;
+const MANAGER_PAGE = 247;
+const MANAGER_FILE = 610;
+const MANAGER_PAGE_OLD = 112; //original page, no longer maintained
 
 const MANAGERMOD_ID = `${GAME_ID}-managermod`;
 const MANAGERMOD_NAME = "Manager Mod";
@@ -775,6 +776,79 @@ function setupNotify(api) {
   });
 }
 
+//Check if the only installed Mod Manager is the one from the original, unmaintained page
+function isOldManagerInstalled(api) {
+  const mods = api.getState().persistent.mods[GAME_ID] || {};
+  const pages = Object.values(mods)
+    .filter((mod) => mod?.type === MANAGER_ID)
+    .map((mod) => Number(mod.attributes?.modId));
+  return pages.includes(MANAGER_PAGE_OLD) && !pages.includes(MANAGER_PAGE);
+}
+
+//Notify User that the Mod Manager has moved to a new page
+function oldManagerNotify(api) {
+  const NOTIF_ID = `${GAME_ID}-oldmanager`;
+  if (!isOldManagerInstalled(api)) {
+    api.dismissNotification(NOTIF_ID);
+    return;
+  }
+  const MESSAGE = `New ${MANAGER_NAME} Available`;
+  api.sendNotification({
+    id: NOTIF_ID,
+    type: "warning",
+    message: MESSAGE,
+    allowSuppress: true,
+    actions: [
+      {
+        title: "More",
+        action: (dismiss) => {
+          api.showDialog(
+            "question",
+            MESSAGE,
+            {
+              text:
+                `You have the original version of ${MANAGER_NAME}, which is no longer maintained. Development continues on a new Nexus Mods page.\n` +
+                "\n" +
+                "The author strongly recommends removing mods installed with the old version and installing them again with the new one. To upgrade:\n" +
+                "1. Run the old manager and remove all mods installed in it.\n" +
+                "2. Remove the old manager from your Vortex mod list.\n" +
+                '3. Click "Open Download Page" below and download the new manager with Vortex. Install, enable and deploy it.\n' +
+                "4. Run the new manager and install your mods again.\n" +
+                "\n" +
+                "The new manager requires the .NET 8 Desktop Runtime.\n",
+            },
+            [
+              {
+                label: "Open Download Page",
+                action: () => {
+                  try {
+                    window.api.shell.openUrl(
+                      `https://www.nexusmods.com/${GAME_ID}/mods/${MANAGER_PAGE}?tab=files`,
+                    );
+                  } catch (err) {
+                    api.showErrorNotification("Failed to open the URL", err, {
+                      allowReport: false,
+                    });
+                  }
+                  dismiss();
+                },
+              },
+              { label: "Not Now", action: () => dismiss() },
+              {
+                label: "Never Show Again",
+                action: () => {
+                  api.suppressNotification(NOTIF_ID);
+                  dismiss();
+                },
+              },
+            ],
+          );
+        },
+      },
+    ],
+  });
+}
+
 //Notify User to run Mod Manager after deployment
 function deployNotify(api) {
   const NOTIF_ID = `${GAME_ID}-deploy`;
@@ -893,6 +967,7 @@ async function setup(discovery, api, gameSpec) {
   setupNotify(api);
   //ASYNC CODE //////////////////////////////////////////
   await downloadManager(api, gameSpec);
+  oldManagerNotify(api);
   await notifyTexMod(discovery, api, gameSpec);
   await (gameSpec.modTypes || []).forEach((type, idx, arr) => {
     vfs.ensureDirWritableAsync(pathPattern(api, gameSpec.game, type.targetPath));

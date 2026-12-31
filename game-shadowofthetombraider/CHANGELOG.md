@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.0] - 2026-12-30
+
+- Changed: The Mod Manager now downloads from its new Nexus Mods page, where duckmun continues its development. The new version requires the .NET 8 Desktop Runtime.
+- Added: A notification for users who still have the old Mod Manager, with upgrade steps and a button to open the new download page.
+
 ## [1.0.3] - 2026-11-23
 
 - Fixed: Mod files whose names only begin with README, CHANGELOG, or LICENSE (for example, License_Plates.dds) are no longer skipped during deployment.
